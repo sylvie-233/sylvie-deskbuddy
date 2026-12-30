@@ -1,0 +1,87 @@
+{
+  "formatVersion": "1.0.0",
+  "tuning": {
+    "mood": {
+      "step": 0.15,
+      "inertia": 0.6,
+      "decayPerMinute": 0.2,
+      "baselineIntensity": 0.3
+    },
+    "bond": {
+      "interactionGain": 2,
+      "thresholds": {
+        "familiar": 26,
+        "trusted": 51,
+        "close": 76
+      },
+      "promoteCooldownMs": 86400000
+    },
+    "candidateCooldownWindow": 3,
+    "cooldownWeightFactor": 0.3,
+    "maxSegmentDurationMs": 6000,
+    "progressIntervalMs": 8000,
+    "idleLowFrequencyAfterMs": 30000,
+    "failureEscalation": [
+      "confused",
+      "sad",
+      "annoyed"
+    ],
+    "defaultBeats": {
+      "receive": {
+        "lineDelayMs": 0,
+        "actionStartMs": 0,
+        "effectStartMs": 120,
+        "holdMs": 1200
+      },
+      "thinking": {
+        "lineDelayMs": 250,
+        "actionStartMs": 0,
+        "effectStartMs": 500,
+        "holdMs": 1600
+      },
+      "search": {
+        "lineDelayMs": 250,
+        "actionStartMs": 0,
+        "effectStartMs": 500,
+        "holdMs": 1600
+      },
+      "success": {
+        "lineDelayMs": 0,
+        "actionStartMs": 160,
+        "effectStartMs": 0,
+        "holdMs": 1500
+      },
+      "error": {
+        "lineDelayMs": 100,
+        "actionStartMs": 0,
+        "effectStartMs": 160,
+        "holdMs": 1800
+      },
+      "waiting": {
+        "lineDelayMs": 100,
+        "actionStartMs": 180,
+        "effectStartMs": 300,
+        "holdMs": 3000
+      },
+      "idle": {
+        "lineDelayMs": 0,
+        "actionStartMs": 0,
+        "effectStartMs": 0,
+        "holdMs": 2000
+      },
+      "speaking": {
+        "lineDelayMs": 0,
+        "actionStartMs": 80,
+        "effectStartMs": 150,
+        "holdMs": 1400
+      }
+    },
+    "assetFallbackChain": [
+      "{kind}:{mood}:{name}",
+      "{kind}:neutral:{name}",
+      "{kind}:idle"
+    ],
+    "fallbackLine": "嗯…我在这里陪着你。",
+    "bubbleDurationMs": 4000
+  }
+}

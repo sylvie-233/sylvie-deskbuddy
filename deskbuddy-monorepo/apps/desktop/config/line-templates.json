@@ -1,0 +1,482 @@
+{
+  "formatVersion": "1.0.0",
+  "templates": [
+    {
+      "id": "receive_neutral_stranger",
+      "eventType": "receive",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "收到，我来看看。",
+      "tags": [
+        "receive",
+        "neutral"
+      ]
+    },
+    {
+      "id": "receive_calm_stranger",
+      "eventType": "receive",
+      "mood": "calm",
+      "minLevel": "stranger",
+      "text": "嗯，收到啦，我这就处理。",
+      "tags": [
+        "receive",
+        "calm"
+      ]
+    },
+    {
+      "id": "receive_happy_familiar",
+      "eventType": "receive",
+      "mood": "happy",
+      "minLevel": "familiar",
+      "text": "收到啦{name}！交给我吧～",
+      "tags": [
+        "receive",
+        "happy"
+      ]
+    },
+    {
+      "id": "receive_excited_trusted",
+      "eventType": "receive",
+      "mood": "excited",
+      "minLevel": "trusted",
+      "text": "{name}！这个听起来超有意思，我马上安排！",
+      "tags": [
+        "receive",
+        "excited"
+      ]
+    },
+    {
+      "id": "thinking_neutral_stranger",
+      "eventType": "thinking",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "让我想想…",
+      "tags": [
+        "thinking",
+        "neutral"
+      ]
+    },
+    {
+      "id": "thinking_calm_familiar",
+      "eventType": "thinking",
+      "mood": "calm",
+      "minLevel": "familiar",
+      "text": "我先理一理思路，很快就好。",
+      "tags": [
+        "thinking",
+        "calm"
+      ]
+    },
+    {
+      "id": "thinking_confused_familiar",
+      "eventType": "thinking",
+      "mood": "confused",
+      "minLevel": "familiar",
+      "text": "唔…这个有点绕，我仔细想想。",
+      "tags": [
+        "thinking",
+        "confused"
+      ]
+    },
+    {
+      "id": "thinking_neutral_trusted",
+      "eventType": "thinking",
+      "mood": "neutral",
+      "minLevel": "trusted",
+      "text": "稍等一下下，我把细节捋清楚。",
+      "tags": [
+        "thinking",
+        "trusted"
+      ]
+    },
+    {
+      "id": "search_neutral_stranger",
+      "eventType": "search",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "我去找找看。",
+      "tags": [
+        "search",
+        "neutral"
+      ]
+    },
+    {
+      "id": "search_confused_stranger",
+      "eventType": "search",
+      "mood": "confused",
+      "minLevel": "stranger",
+      "text": "唔，没有头绪，我先找找看。",
+      "tags": [
+        "search",
+        "confused"
+      ]
+    },
+    {
+      "id": "search_neutral_familiar",
+      "eventType": "search",
+      "mood": "neutral",
+      "minLevel": "familiar",
+      "text": "正在找和「{query}」有关的文件…",
+      "tags": [
+        "search",
+        "neutral"
+      ]
+    },
+    {
+      "id": "search_happy_familiar",
+      "eventType": "search",
+      "mood": "happy",
+      "minLevel": "familiar",
+      "text": "找文件这种事，交给我最拿手啦！",
+      "tags": [
+        "search",
+        "happy"
+      ]
+    },
+    {
+      "id": "search_calm_trusted",
+      "eventType": "search",
+      "mood": "calm",
+      "minLevel": "trusted",
+      "text": "我帮你把相关文件都筛一遍，稍等哦。",
+      "tags": [
+        "search",
+        "calm"
+      ]
+    },
+    {
+      "id": "search_excited_trusted",
+      "eventType": "search",
+      "mood": "excited",
+      "minLevel": "trusted",
+      "text": "开工！掘地三尺也要把它找出来！",
+      "tags": [
+        "search",
+        "excited"
+      ]
+    },
+    {
+      "id": "success_neutral_stranger",
+      "eventType": "success",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "已经完成了。",
+      "tags": [
+        "success",
+        "neutral"
+      ]
+    },
+    {
+      "id": "success_happy_stranger",
+      "eventType": "success",
+      "mood": "happy",
+      "minLevel": "stranger",
+      "text": "完成啦！",
+      "tags": [
+        "success",
+        "happy"
+      ]
+    },
+    {
+      "id": "success_happy_familiar",
+      "eventType": "success",
+      "mood": "happy",
+      "minLevel": "familiar",
+      "text": "搞定啦{name}！一共 {count} 条结果～",
+      "tags": [
+        "success",
+        "happy"
+      ]
+    },
+    {
+      "id": "success_calm_familiar",
+      "eventType": "success",
+      "mood": "calm",
+      "minLevel": "familiar",
+      "text": "处理好了，结果都在这里。",
+      "tags": [
+        "success",
+        "calm"
+      ]
+    },
+    {
+      "id": "success_excited_trusted",
+      "eventType": "success",
+      "mood": "excited",
+      "minLevel": "trusted",
+      "text": "大功告成！{name}，快来看看吧！",
+      "tags": [
+        "success",
+        "excited"
+      ]
+    },
+    {
+      "id": "success_shy_close",
+      "eventType": "success",
+      "mood": "shy",
+      "minLevel": "close",
+      "text": "嘿嘿，被{name}夸了…以后也交给我吧！",
+      "tags": [
+        "success",
+        "shy",
+        "close"
+      ]
+    },
+    {
+      "id": "error_neutral_stranger",
+      "eventType": "error",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "出了点问题，请稍后再试。",
+      "tags": [
+        "error",
+        "neutral"
+      ]
+    },
+    {
+      "id": "error_confused_stranger",
+      "eventType": "error",
+      "mood": "confused",
+      "minLevel": "stranger",
+      "text": "唔…好像出了点小状况。",
+      "tags": [
+        "error",
+        "confused"
+      ]
+    },
+    {
+      "id": "error_confused_familiar",
+      "eventType": "error",
+      "mood": "confused",
+      "minLevel": "familiar",
+      "text": "诶？没有成功…我看看哪里出了问题。",
+      "tags": [
+        "error",
+        "confused"
+      ]
+    },
+    {
+      "id": "error_sad_stranger",
+      "eventType": "error",
+      "mood": "sad",
+      "minLevel": "stranger",
+      "text": "唔，这次没做好…",
+      "tags": [
+        "error",
+        "sad"
+      ]
+    },
+    {
+      "id": "error_sad_familiar",
+      "eventType": "error",
+      "mood": "sad",
+      "minLevel": "familiar",
+      "text": "失败了…{name}，是我哪里没弄好吗？",
+      "tags": [
+        "error",
+        "sad"
+      ]
+    },
+    {
+      "id": "error_annoyed_familiar",
+      "eventType": "error",
+      "mood": "annoyed",
+      "minLevel": "familiar",
+      "text": "哼，怎么又不行呀…",
+      "tags": [
+        "error",
+        "annoyed"
+      ]
+    },
+    {
+      "id": "error_annoyed_close",
+      "eventType": "error",
+      "mood": "annoyed",
+      "minLevel": "close",
+      "text": "真是的，又出错了！我再试一次，这次一定行！",
+      "tags": [
+        "error",
+        "annoyed",
+        "close"
+      ]
+    },
+    {
+      "id": "waiting_neutral_stranger",
+      "eventType": "waiting",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "需要你确认一下哦。",
+      "tags": [
+        "waiting",
+        "neutral"
+      ]
+    },
+    {
+      "id": "waiting_neutral_familiar",
+      "eventType": "waiting",
+      "mood": "neutral",
+      "minLevel": "familiar",
+      "text": "{name}，我在这里等你点头～",
+      "tags": [
+        "waiting",
+        "neutral"
+      ]
+    },
+    {
+      "id": "waiting_calm_familiar",
+      "eventType": "waiting",
+      "mood": "calm",
+      "minLevel": "familiar",
+      "text": "不着急，慢慢来，我等你。",
+      "tags": [
+        "waiting",
+        "calm"
+      ]
+    },
+    {
+      "id": "waiting_calm_trusted",
+      "eventType": "waiting",
+      "mood": "calm",
+      "minLevel": "trusted",
+      "text": "不着急，你确认好告诉我就行。",
+      "tags": [
+        "waiting",
+        "calm"
+      ]
+    },
+    {
+      "id": "waiting_shy_close",
+      "eventType": "waiting",
+      "mood": "shy",
+      "minLevel": "close",
+      "text": "那个…{name}，你看一下可以吗？",
+      "tags": [
+        "waiting",
+        "shy",
+        "close"
+      ]
+    },
+    {
+      "id": "idle_calm_stranger",
+      "eventType": "idle",
+      "mood": "calm",
+      "minLevel": "stranger",
+      "text": "今天也是安静的一天呢。",
+      "tags": [
+        "idle",
+        "calm"
+      ]
+    },
+    {
+      "id": "idle_neutral_stranger",
+      "eventType": "idle",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "……",
+      "tags": [
+        "idle",
+        "neutral"
+      ]
+    },
+    {
+      "id": "idle_calm_familiar",
+      "eventType": "idle",
+      "mood": "calm",
+      "minLevel": "familiar",
+      "text": "{name}，累了就休息一下吧。",
+      "tags": [
+        "idle",
+        "calm"
+      ]
+    },
+    {
+      "id": "idle_happy_familiar",
+      "eventType": "idle",
+      "mood": "happy",
+      "minLevel": "familiar",
+      "text": "我在这里陪你哦～",
+      "tags": [
+        "idle",
+        "happy"
+      ]
+    },
+    {
+      "id": "idle_sad_familiar",
+      "eventType": "idle",
+      "mood": "sad",
+      "minLevel": "familiar",
+      "text": "有点无聊…不过没关系。",
+      "tags": [
+        "idle",
+        "sad"
+      ]
+    },
+    {
+      "id": "idle_calm_trusted",
+      "eventType": "idle",
+      "mood": "calm",
+      "minLevel": "trusted",
+      "text": "忙完记得回来找我呀。",
+      "tags": [
+        "idle",
+        "calm"
+      ]
+    },
+    {
+      "id": "idle_shy_close",
+      "eventType": "idle",
+      "mood": "shy",
+      "minLevel": "close",
+      "text": "能这样陪着{name}，真好。",
+      "tags": [
+        "idle",
+        "shy",
+        "close"
+      ]
+    },
+    {
+      "id": "speaking_neutral_stranger",
+      "eventType": "speaking",
+      "mood": "neutral",
+      "minLevel": "stranger",
+      "text": "我来跟你讲讲。",
+      "tags": [
+        "speaking",
+        "neutral"
+      ]
+    },
+    {
+      "id": "speaking_calm_familiar",
+      "eventType": "speaking",
+      "mood": "calm",
+      "minLevel": "familiar",
+      "text": "嗯嗯，我在听。",
+      "tags": [
+        "speaking",
+        "calm"
+      ]
+    },
+    {
+      "id": "speaking_happy_familiar",
+      "eventType": "speaking",
+      "mood": "happy",
+      "minLevel": "familiar",
+      "text": "好呀，我跟你说～",
+      "tags": [
+        "speaking",
+        "happy"
+      ]
+    },
+    {
+      "id": "speaking_excited_trusted",
+      "eventType": "speaking",
+      "mood": "excited",
+      "minLevel": "trusted",
+      "text": "来来来，我有一堆话想跟你说！",
+      "tags": [
+        "speaking",
+        "excited"
+      ]
+    }
+  ]
+}
