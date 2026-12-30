@@ -1,0 +1,98 @@
+{
+  "id": "memory",
+  "name": "本地记忆",
+  "version": "0.1.0",
+  "description": "读写与遗忘本地长期记忆（偏好与事实可写，人格设定只读）",
+  "permissions": [],
+  "tools": [
+    {
+      "name": "remember_fact",
+      "description": "把用户的偏好或事实约定保存为本地长期记忆（需要用户确认；人格设定不可写入）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": ["preference", "fact"],
+            "description": "记忆分类：偏好（preference）或事实约定（fact）"
+          },
+          "content": {
+            "type": "string",
+            "description": "要长期记住的内容"
+          },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "可选标签列表"
+          }
+        },
+        "required": ["category", "content"],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true,
+      "confirmationTitle": "写入本地记忆",
+      "confirmationMessage": "允许把这条内容保存为长期记忆吗？"
+    },
+    {
+      "name": "recall_memory",
+      "description": "按关键词与分类检索本地长期记忆",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "检索关键词或问题"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["personality", "preference", "fact"]
+            },
+            "description": "可选分类过滤"
+          },
+          "limit": {
+            "type": "number",
+            "description": "最多返回条数（1-20，默认 5）"
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "forget_memory",
+      "description": "遗忘指定编号的本地记忆条目（人格设定只读，无法遗忘）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memoryId": {
+            "type": "string",
+            "description": "要遗忘的记忆条目 ID"
+          }
+        },
+        "required": ["memoryId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_memories",
+      "description": "列出本地长期记忆条目，可按分类筛选",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": ["personality", "preference", "fact"],
+            "description": "可选分类过滤"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [],
+  "cards": ["memory", "memory-list"],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}

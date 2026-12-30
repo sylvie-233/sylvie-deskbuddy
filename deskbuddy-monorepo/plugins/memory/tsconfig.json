@@ -1,0 +1,7 @@
+{
+  "extends": "@deskbuddy/tsconfig/node.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src", "test"]
+}
