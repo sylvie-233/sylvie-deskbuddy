@@ -1,0 +1,252 @@
+# CLAUDE.md
+
+本文件为 Claude Code 在本仓库工作时的开发说明。
+
+## 仓库结构
+
+- Git 根目录是 `sylvie-deskbuddy/`；**业务代码全部位于 `deskbuddy-monorepo/`**，不要在仓根直接新建 apps/packages。
+- 仓根：
+  - `docs/`：产品功能清单、技术栈与目录结构规范、MVP 任务拆分、编辑器设计、截图（`docs/screenshots/`）与赞助二维码；`docs/README.md` 为文档索引；
+  - `README.md`、`CLAUDE.md`、`LICENSE`、`.gitignore`。
+- `deskbuddy-monorepo/`（pnpm workspace + Turborepo）：
+  - `apps/desktop`：Electron Forge 8 + Vite 8 + React 19 + Phaser 4 桌面端（宠物窗 / 聊天窗 / 设置窗）；
+  - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；
+  - `apps/desktop/config/`：内置演出配置（`performance-pool.json`、`line-templates.json`、`performance/tuning.json`），也是编辑器导出的目标路径；
+  - `apps/desktop/assets/`：应用图标与托盘图标；`apps/desktop/scripts/`：`e2e-smoke.mjs`、`generate-icons.mjs`；
+  - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集）；
+  - `packages/core`：**纯领域逻辑**（可被编辑器复用）：状态机、心情、关系、演出编排、配置校验与解析、路径安全、文件过滤、设置归一化；
+  - `packages/agent-host`：Agent Harness：插件注册表、工具路由、上下文装配、系统提示词、会话轨迹与确认管理；
+  - `packages/llm`：OpenAI 兼容 Chat Completions 客户端（流式解析、Function Calling、统一错误）；
+  - `packages/memory`：本地记忆：条目模型、分类、规则召回、人格装配与写入/遗忘规则；
+  - `packages/parser`：文档解析（txt/markdown/pdf/docx/xlsx/csv/pptx）；
+  - `packages/speech`：语音抽象（ASR/TTS 接口、浏览器 Web Speech 实现、mock 提供方、SpeechController）；
+  - `packages/storage`：本地存储适配（设置、API Key 加密、会话、轨迹、记忆、笔记、待办、日志、演出配置读取）；
+  - `packages/phaser`：Phaser 角色表现层（PetGame、PetScene、PetController、演出运行时、占位场景、场景工具）；
+  - `packages/react`：React 基础组件（气泡、聊天面板、工具卡片、弹窗、设置表单与 9 个设置分区、主题样式）；
+  - `packages/tsconfig` / `packages/eslint-config`：共享 TS 与 ESLint 平面配置；
+  - `plugins/file-search`：授权目录内搜索、浏览、打开文件/文件夹；
+  - `plugins/document-summary`：读取文档、上传前确认、经宿主模型生成摘要；
+  - `plugins/note`：本地 Markdown 笔记；
+  - `plugins/todo`：本地待办；
+  - `plugins/pet-expression`：角色状态/情绪/动作建议（经宿主校验后驱动表现层）；
+  - `plugins/memory`：记忆工具 `remember_fact` / `recall_memory` / `forget_memory` / `list_memories`。
+
+## 常用命令
+
+以下命令在 `deskbuddy-monorepo/` 下执行：
+
+```bash
+pnpm install
+pnpm dev                 # 启动桌面端（electron-forge start）
+pnpm dev:editor          # 启动编辑器 Next.js dev（端口 5180）
+pnpm typecheck           # 全仓 tsc --noEmit（turbo）
+pnpm test                # 全仓 vitest（turbo）
+pnpm lint                # 全仓 ESLint（--max-warnings 0）
+pnpm build               # turbo build：desktop package + editor next build
+pnpm build:desktop       # electron-forge package → apps/desktop/out/Sylvie DeskBuddy-win32-x64
+pnpm build:editor        # 编辑器生产构建
+pnpm test:e2e            # Electron Playwright 冒烟（mock LLM，需先打包）
+pnpm make                # NSIS 中文安装包
+pnpm clean               # turbo clean
+pnpm format              # prettier --write
+```
+
+- `pnpm test:e2e` 默认在 `apps/desktop/out/` 查找打包产物；可用 `DESKBUDDY_E2E_EXE`、`DESKBUDDY_E2E_NO_RETRY=1`、`DESKBUDDY_E2E_KEEP_TMP=1` 覆盖。截图输出到 `apps/desktop/out/e2e-screenshots/`（已在 `.gitignore` 忽略）。
+- 直接运行某个包测试：`pnpm --filter @deskbuddy/core test` 等；`apps/desktop` 自身无单元测试（`vitest run --passWithNoTests`）。
+- 编辑器需要复用 `@deskbuddy/core` 的纯规则，依赖其源码直出（`exports` 指向 `src/index.ts`），`apps/editor/next.config.ts` 已配置 `transpilePackages: ['@deskbuddy/types', '@deskbuddy/core']`。
+
+## 分层与数据流
+
+**进程边界（`docs/技术栈与目录结构规范-v1.md` 第 4 章）**：
+- 主进程 `apps/desktop/src/main`：窗口（宠物窗 / 聊天窗 / 设置窗）、托盘、全局快捷键、窗口位置持久化、设置与加密存储、LLM 客户端、AgentHost、插件执行、文件系统与确认流程、演出配置与图集读取；
+- Preload `apps/desktop/src/preload/index.ts`：通过 `contextBridge` 暴露 `window.deskBuddy`（`platform` / `versions` / `agent` / `memory` / `settings` / `fs` / `pet`），不暴露 Node API；
+- 渲染进程 `apps/desktop/src/renderer`：同一 Vite 入口按 `?window=pet|chat|settings` 渲染对应窗口（`renderer.tsx`），`PetWindow` / `ChatWindow` / `SettingsWindow` + Zustand stores（`stores/{chatStore,bubbleStore,confirmStore}.ts`）+ `components/GlobalConfirmDialog.tsx`；
+- 插件（`plugins/*`）：只依赖 `types` / `core`（及必要的 `storage` / `parser`），不直接接触 Electron；由主进程注入 `PluginContext`、文件系统与模型能力。
+
+**IPC**（通道常量在 `apps/desktop/src/main/channels.ts`，契约在 `packages/types/src/ipc.ts`）：
+- `agent:chat-start` / `agent:chat-cancel` / `agent:stream-event` / `agent:invoke-tool` / `agent:get-plugins` / `agent:set-plugin-enabled` / `agent:get-plugin-settings` / `agent:save-plugin-settings` / `agent:get-sessions` / `agent:create-session` / `agent:delete-session` / `agent:get-session` / `agent:confirm` / `agent:confirm-request` / `agent:confirm-resolved` / `agent:get-trace` / `agent:get-performance-config` / `agent:reload-performance-config` / `agent:get-atlas-assets`；
+- `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat`）；
+- `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/list-directory/search-files/open-file/open-folder）。
+- `ipc.ts` 的 `handle/on` 包装会校验 `event.senderFrame.url`（仅信任打包/开发渲染入口），不受信任的 invoke 抛 `untrusted sender`。
+
+**状态流**：
+- 主进程 `Services`（`apps/desktop/src/main/services.ts`）持有 `LocalStorage`、插件注册表、`AgentHost`、`MockLlmClient`（仅 `DESKBUDDY_E2E_MOCK_LLM=1`）或 `OpenAICompatibleClient`，向发起窗口发送带 `requestId` 的 `AgentStreamEnvelope` 流式事件；
+- 流式事件 `AgentStreamEvent`：文本增量、`phase`（阶段信号）、`tool_call` / `tool_result`、`confirm`、`done`、`error`；阶段信号同时推送到宠物窗驱动演出；
+- `PetWindow` 订阅 `pet.onAgentEvent` / `onStateChange` / `onMoodChange` / `onBondChange`，把事件交给 `@deskbuddy/phaser` 的 `PerformanceRuntime`；气泡由 React 覆盖层渲染，角色本体由 Phaser canvas 绘制；
+- `SettingsWindow` 保存后主进程广播 `settings:updated`，宠物窗/聊天窗据此热更新缩放、透明度、置顶、语音等设置并实时应用。
+
+**单向状态流（技术规范 9.1）**：底座 → 阶段信号 → 表演层；React 不得 import Phaser / 场景，Phaser 不得承载业务逻辑；随机性只作用于表演层候选抽取，不改变任务结果、不跳过确认、不影响底座决策。
+
+## 核心模块
+
+### `packages/core`（纯领域逻辑，零 Electron/Node 依赖）
+
+- `stateMachine.ts` / `eventBus.ts`：角色状态机与事件总线；
+- `moodModel.ts` / `bondModel.ts`：内在心情（喜怒哀乐 + 强度、惯性、衰减平复）与长期关系/熟悉度阶段（陌生 → 熟悉 → 信赖 → 亲近）；
+- `performancePool.ts` / `lineBank.ts` / `assetFallback.ts` / `mapping.ts`：候选池筛选与加权抽取（事件 × 心情 × 关系阶段、冷却去重、优先级）、台词模板渲染（占位符 `{name}` `{count}` `{query}` `{fileName}`，`KNOWN_PLACEHOLDERS`）、素材回退链（默认 `{kind}:{mood}:{name}` → `{kind}:neutral:{name}` → `{kind}:idle`）、动作/情绪/特效映射；
+- `performanceDirector.ts`：演出段落导演（阶段节拍、优先级抢占/中断、台词延迟、收尾回落）；
+- `configValidation.ts` / `schemaValidator.ts`：演出配置（候选池/台词模板/调参/图集）校验与归一化、`loadPerformanceConfig`、`mergePerformanceTuning`；
+- `settings.ts`：`createDefaultAppSettings`、`normalizeAppSettings`、`cloneAppSettings`、`toPublicSettings`（剥离 `apiKey`）；主进程 `Services` 内另有 `normalizeWithApiKey` 合并加密存储的密钥；
+- `pathGuard.ts` / `fileFilters.ts`：授权目录白名单、真实路径与隐藏/系统路径校验、文件名过滤；
+- `constants.ts`：`LIMITS`（`fileSearchLimit: 20`、`memoryInjectCount: 5`、`memoryInjectChars: 800`、`historyKeepCount: 20`、`maxRequestChars: 20000`、`memoryMaxEntries: 200`、`documentMaxChars: 20000`、`traceReadLimit: 2000`）、`DEFAULT_MODEL_CONFIG`（`provider: 'openai-compatible'`、`baseUrl: 'https://api.deepseek.com/v1'`、`model: 'deepseek-chat'`、`temperature: 0.7`、`maxOutputTokens: 2048`）、`DEFAULT_PET_DISPLAY`、`DEFAULT_PERSONALITY`、`DEFAULT_SPEECH`；
+- `guards.ts` / `errors.ts` / `id.ts` / `text.ts` / `defaults/*`：通用守卫、`BuddyError`/错误码、ID、文本工具、内置默认候选池与台词。
+
+### `packages/agent-host`
+
+- `registry.ts`：`PluginRegistry`，校验插件清单与权限，按设置过滤启用的工具，生成模型可见工具列表；
+- `host.ts`：`AgentHost.runChat` 驱动多轮流式对话与工具调用（默认 `maxToolSteps = 5`），装配系统提示词（人格 + 记忆召回 + 工具说明）、会话历史裁剪、工具结果截断（12000 字符）、阶段信号回调 `onPetHint`；
+- 隐私与安全：`privacyMode` 时从工具列表过滤并拒绝 `recall_memory` / `list_memories`（`PERMISSION_DENIED`）；插件上下文使用 `toPublicSettings`；`sanitizeResultForOutput` 递归脱敏工具结果/错误/消息；`logSavingEnabled === false` 时不写插件调用日志（轨迹仍保留）；
+- `confirm.ts`：`ConfirmManager` 管理危险操作确认（`resolve` / `abort` / `denyAll` / 重复 ID / 回调异常均会结算），`onConfirmSettled` 回调用于清理与广播 `agent:confirm-resolved`；
+- `trace.ts` / `systemPrompt.ts`：JSONL 轨迹（脱敏、摘要、截断）与系统提示词装配。
+
+### `packages/llm`
+
+- `OpenAICompatibleClient`：OpenAI 兼容 `/chat/completions`，SSE 流式解析（`sse.ts`）、文本与 reasoning 增量、增量聚合 Function Calling 工具调用、`AbortSignal` 取消、超时与统一错误（`errors.ts`）、`baseUrl` 归一化（`url.ts`）；
+- 默认模型配置见 `DEFAULT_MODEL_CONFIG`（DeepSeek 地址与 `deepseek-chat`）；模型列表由设置页或直接请求 `/models` 获取。
+
+### `packages/memory`
+
+- `LocalMemoryService`：`personality`（只读人格设定）、`preference`、`fact` 三类条目，分类校验、写入/遗忘/清空、规则召回（`recall.ts`）与人格装配（`personality.ts`），跨会话持久化到 `memory/entries.json`；熟悉度/关系阶段持久化到 `memory/bond.json`。
+
+### `packages/parser`
+
+- 统一解析结果 `ParsedDocument`：txt / markdown / pdf（unpdf + pdfjs-dist）/ docx / xlsx / csv / pptx；`zipUtils.ts` 处理 OOXML 压缩包；超限或损坏返回统一错误。
+
+### `packages/speech`
+
+- `AsrProvider` / `TtsProvider` 契约与 `SpeechController`（生命周期、状态机、错误映射）；
+- `BrowserSpeechRecognitionAsrProvider`（Web Speech `SpeechRecognition` / `webkitSpeechRecognition`）、`WebSpeechTts`（`speechSynthesis`）、`MockAsrProvider` / `MockTtsProvider`（测试与无麦克风降级）；
+- 桌面端 `renderer/lib/speech.ts` 负责环境能力探测与设置映射；当前未实现 `openai-compatible` 云端 ASR/TTS 适配。
+
+### `packages/storage`
+
+- `LocalStorage` 以 userData 为根（`DESKBUDDY_USER_DATA` 可覆盖）；`fsUtils.ts` 原子写入与损坏容错；`pathUtils.ts` 路径与文件名清洗；`guards.ts`；
+- 负责设置（含 `authorized-dirs.json` 合并）、API Key 加密存取、会话 CRUD、轨迹追加、记忆/笔记/待办、插件调用日志与演出配置读取。
+
+### `packages/phaser`
+
+- `petGame.ts`：`createPetGame({ parent, scale, placeholderOnly, atlas })` 创建 Phaser 4 游戏并返回句柄（销毁/更新方法）；
+- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；
+- `petController.ts`：动作/表情切换与素材回退；
+- `performanceRuntime.ts`：把 `@deskbuddy/core` 的演出导演接到 Phaser 场景与 React 回调（阶段节拍、气泡台词、情绪/关系更新）。
+
+### `packages/react`
+
+- 组件：`bubbles.tsx`（气泡）、`ChatPanel.tsx`（聊天面板）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
+- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
+- 样式：`styles.css`（通用主题）。
+
+### `plugins/*`
+
+| 插件 | 工具 | 说明 |
+| --- | --- | --- |
+| `file-search` | `search_files` / `list_directory` / `open_file` / `open_folder` | 仅在授权目录内操作；结果卡片 `file-list` / `directory-list` / `file-open`；路径经真实路径与隐藏/系统路径复核 |
+| `document-summary` | `read_document` / `summarize_document` | 读取文档（txt/md/pdf/docx/xlsx/csv/pptx）；上传前需用户确认（`privacy.uploadDocumentConfirmed`）；`summarize_document` 走宿主 `services.summarize` 调用当前模型；隐私模式拒绝 |
+| `note` | `create_note` / `list_notes` | 写入 `notes/*.md`，文件名清洗与重名去重 |
+| `todo` | `create_todo` / `list_todos` / `complete_todo` / `delete_todo` | 读写 `todo/items.json` |
+| `pet-expression` | `set_pet_state` | 提交状态/情绪/动作建议，宿主校验后驱动表现层（不直接改变任务结果） |
+| `memory` | `remember_fact` / `recall_memory` / `forget_memory` / `list_memories` | `personality` 只读；隐私模式下拒绝召回/列举 |
+
+### `apps/desktop`
+
+- `src/main/index.ts`：应用启动入口（`DESKBUDDY_USER_DATA` 覆盖需在单实例锁前生效；E2E 禁用 GPU 开关 `DESKBUDDY_E2E_DISABLE_GPU=1`）；
+- `src/main/windows.ts`：`WindowManager` 管理宠物窗（无边框透明、置顶、穿透、拖拽）、聊天窗、设置窗、确认弹窗与窗口间广播；`windowState.ts` 持久化位置到 `userData/window-state.json`；
+- `src/main/tray.ts`：托盘菜单（显示/隐藏、打开聊天、设置、退出）；
+- `src/main/shortcut.ts`：`ShortcutManager` 注册全局快捷键（`settings.pet.shortcut`，注册失败仅警告）切换聊天窗；`paths.ts` 中 `DEFAULT_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+D'`；
+- `src/main/security.ts`：CSP、导航/新窗口拦截、渲染入口信任策略；
+- `src/main/atlasAssets.ts`：读取并校验图集，供 `agent:get-atlas-assets` 返回 `AtlasAssetsPayload`（含 image data URL、`loadedFrom`、errors/warnings）；目录优先级：`DESKBUDDY_ATLAS_DIR` → `userData/atlases`（含 `atlas.json`）→ 打包 `resourcesPath/atlases` → 开发 `app.getAppPath()/src/renderer/phaser/assets/atlases`；校验用 `validateAtlasDocument` + `validateAtlasAgainstConfig`，图片需在目录内且 ≤20MB；配置重载/调参变更后清缓存；
+- `src/main/ipc.ts`：所有 IPC handler（sender 校验、pendingConfirms、记住上传确认后持久化并广播设置）；
+- `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
+- `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
+- `src/preload/index.ts`：`window.deskBuddy` 完整 API；
+- `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色）；
+- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示）；TTS 统一由宠物窗 `lineText` 播报，避免双声；
+- `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗；
+- `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
+- `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
+
+### `apps/editor`
+
+- 技术栈：Next.js 16 App Router、React 19、Zustand（`store/editorStore.ts`）、Canvas、fflate（GIF 编码）；不引入 Phaser；
+- `src/lib/`：
+  - `project.ts` / `constants.ts`：`EditorProject` 工程模型（`.dbproj.json`，主版本 1.x）、枚举常量与默认值（`PERFORMANCE_EVENTS`、`MOOD_LABELS`、`DEFAULT_ASSET_FALLBACK_CHAIN`、`DEFAULT_FALLBACK_LINE`、`EXPORT_PATHS`）；
+  - `validation.ts`：`validateProject`（枚举、引用、映射、回退链、图集配置等）与问题定位；`ALLOWED_PLACEHOLDERS = ['name', 'count', 'query', 'fileName']` 与 core `KNOWN_PLACEHOLDERS` 对齐；
+  - `simulation.ts`：演出模拟器，复用 `@deskbuddy/core` 的 `PerformancePool`、`LineBank`、`AssetFallback`、`PerformanceDirector`、`MoodModel`、`BondModel`、`mergePerformanceTuning` 等纯规则，保证与桌面端口径一致；输出决策/段落/心情/关系/素材/回退脚本与 `fallbackUsed` 等；
+  - `export.ts`：`buildExport`、`parseProject`、图集构建与导出文件清单（`EXPORT_PATHS`：`config/performance-pool.json`、`config/line-templates.json`、`config/performance/tuning.json`、`config/performance/asset-mapping.json`、`src/renderer/phaser/assets/atlases/atlas.json`、`.../atlas.png`）；
+  - `atlas.ts` / `imageOps.ts` / `deform.ts` / `placeholders.ts` / `gif.ts`：图集打包、图像处理（裁剪/缩放等）、分层变形（P2 预留字段）、占位模板、GIF 编码；
+- `src/modules/sprite/*`：原画导入与切帧、帧列表与动画时间轴、播放预览、锚点/透明边裁剪、资源库；
+- `src/modules/performance/*`：候选池筛选/编辑、节拍时间线、台词模板、素材映射、演出模拟控制台；
+- `src/modules/export/*`：契约校验与问题定位、导出清单与下载、预览成片（480×360 Canvas 预览，GIF 与 WebM 录制，WebM 不支持时提示用 GIF）；
+- 编辑器自身不写文件系统：导出以浏览器下载方式进行，下载文件名/路径对应 `EXPORT_PATHS`（桌面端 `apps/desktop` 相对路径）；用户将产物放入桌面端配置目录/图集目录即可生效（或重新加载演出配置）。
+
+## 演出配置与图集加载
+
+- 配置目录解析优先级（`apps/desktop/src/main/paths.ts` `resolveConfigDir`）：`DESKBUDDY_CONFIG_DIR` → 打包态 `resourcesPath/config` → 开发态 `app.getAppPath()/config` → `process.cwd()/config` → `__dirname` 上溯 `apps/desktop/config` → `resourcesPath/config` 兜底；
+- 配置读取（`storage.ts` + `core/configValidation.ts`）：`performance-pool.json`、`line-templates.json`、`performance/tuning.json`（损坏/缺失回退 `performance/defaults.json` 与内置默认）；`settings.performance`（`PerformanceTuningOverride`）覆盖合并：内置默认 → 配置目录导出物 → 用户设置；合并后经 `agent:get-performance-config` / `performance:config` 广播；
+- 图集：`agent:get-atlas-assets` 返回 `{ document, imageDataUrl, loadedFrom, errors, warnings } | null`；宠物窗校验失败或无图集时以 `placeholderOnly: true` 创建 Phaser 游戏；图集变化（`atlasPayloadSignature` 改变或配置广播）时销毁并重建；
+- `config/performance/asset-mapping.json` 目前仅由编辑器导出，桌面主进程尚未消费。
+
+## 本地存储（userData 根）
+
+| 路径 | 内容 |
+| --- | --- |
+| `config/settings.json` | `AppSettings`（**不含 apiKey**；主进程 `Services` 的 `normalizeWithApiKey` 会合并加密密钥） |
+| `config/authorized-dirs.json` | 授权目录（权威文件，缺失/损坏时回退 settings.json） |
+| `config/api-key.enc` | API Key（Electron `safeStorage` 加密后 base64，`SafeStorageCipher`） |
+| `sessions/<id>.json` | 聊天会话（消息历史、工具调用等） |
+| `traces/<sessionId>.jsonl` | 每轮对话轨迹（脱敏、摘要、截断） |
+| `memory/entries.json` / `memory/bond.json` | 记忆条目 / 熟悉度与关系阶段 |
+| `notes/*.md` | 笔记（文件名清洗、重名追加 `-2` 等） |
+| `todo/items.json` | 待办 |
+| `logs/plugin-calls.jsonl` | 插件调用日志（`privacy.logSavingEnabled === false` 时不写） |
+| `window-state.json` | 宠物窗位置与尺寸 |
+
+## 安全与隐私
+
+- `settings:save` 通过 `SaveSettingsRequest`（`apiKey` 留空保持原值，`clearApiKey` 清除）；任何发送到渲染进程的设置使用 `toPublicSettings`（不含密钥，仅 `apiKeyConfigured` / `apiKeyMasked`）；
+- 文件访问一律经 `validatePathAccess` / `isPathInside` / `isHiddenOrSystemPath` 与真实路径复核（含符号链接逃逸与 Windows 大小写/短路径场景），仅允许授权目录内；打开外部文件用 `shell.openPath` 且 E2E 下可禁用；
+- `privacy.privacyMode`：阻止文档上传（`summarizeDocument` 返回 `PERMISSION_DENIED`）、禁止记忆召回/列举工具（列表过滤 + 调用拒绝）；
+- 文档上传前确认：首次需用户在设置中勾选 `uploadDocumentConfirmed`，或在确认弹窗选择「记住」后由主进程写回设置并广播；默认 `false`；
+- `privacy.logSavingEnabled` 默认 `true`；为 `false` 时跳过插件调用日志写入，会话轨迹仍保留；
+- 渲染进程 IPC 发送者校验（`isTrustedRendererUrl`）；CSP 与导航拦截见 `main/security.ts`。
+
+## 测试
+
+- 全仓 74 个测试文件 / **1264 项** Vitest 测试：
+  - `packages/core`：206（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化等）；
+  - `apps/editor`（`@deskbuddy/editor`）：339（编辑器模型/校验/导出、演出模拟与 core 口径一致性、导出辅助等）；
+  - `packages/react`：75（气泡/设置分区归一化/合并等）；
+  - `packages/phaser`：67（PetController、表现运行时、图集 idle 与场景工具）；
+  - `packages/agent-host`：93（注册表、Host 流式/工具/隐私/脱敏、ConfirmManager、trace、schema）；
+  - `plugins/*`：164（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
+  - `packages/speech`：99；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
+- `apps/desktop` 无单元测试；`apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
+
+## 代码约定
+
+- 全仓 ESM；TypeScript strict + `noUncheckedIndexedAccess` + `noImplicitOverride` + `noUnusedLocals` + `noUnusedParameters` + `verbatimModuleSyntax` + `isolatedModules`；
+- 类型导入用 `import type`；ESLint `--max-warnings 0`、禁止 `any`；
+- 注释、UI 文案、提交信息用中文；标识符用英文；
+- 所有包源码直出（`exports` 指向 `src/index.ts`），由 Vite / Next 直接编译；
+- 依赖边界：`types` 不依赖任何包；`editor → types`、`editor → core`（仅复用纯领域规则与校验）允许；`desktop / core / plugins → editor` 禁止；编辑器不得 import Phaser；React 层不得 import Phaser；核心领域规则不要复制到编辑器或桌面端，统一放 `@deskbuddy/core` 并补测试；
+- 新增领域逻辑优先放入 `packages/core`（纯函数、可单测），插件能力放 `plugins/*` 并通过 `PluginRegistry` 注册；新增 IPC 需同时更新 `channels.ts`、`ipc.ts`、preload 与 `@deskbuddy/types` 契约；
+- 修改共享类型或演出/设置契约后跑全仓 `pnpm typecheck`、`pnpm test`、`pnpm lint`；提交按模块/功能拆分（每完成一个模块即提交），不把无关改动混入同一提交；
+- 不提交密钥、`.env`、临时测试脚本与 `out/` / `.next/` 等产物；API Key 仅通过设置页或临时环境变量提供，不得写入仓库文件或日志。
+
+## 已知范围
+
+- 语音：ASR/TTS 仅实现浏览器 Web Speech 与 mock，适配器接口预留 `openai-compatible` 但未接入云端语音；真实麦克风/系统语音未自动化测试（E2E 不启用真实语音）；
+- 系统集成：开机自启动（`app.setLoginItemSettings`）与全局快捷键的实际注册效果因平台/环境未自动化覆盖；默认快捷键配置见 `DEFAULT_PET_DISPLAY.shortcut`，注册失败仅警告；
+- 桌面端无单元测试；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 339 项单测）；
+- 编辑器导出通过浏览器逐个下载文件（JSON 与 PNG 图集），无 WebP 导出、文件夹/ZIP 打包导出；`asset-mapping.json` 已导出但桌面主进程尚未消费；分层变形为 P2 预留字段，未实现变形编辑；
+- 角色素材：仓库未内置正式图集与立绘，默认使用 Phaser 程序化占位角色；放入符合 `atlas.json` 契约的图集（`DESKBUDDY_ATLAS_DIR`、`userData/atlases` 或图集目录）后自动启用；
+- 未实现云同步、遥测、多语言（界面与提示词为简体中文）。
+
+## 重要文档
+
+- `docs/README.md`：文档索引、阅读顺序、关键口径（演出闭环、心情随机、关系熟悉度、记忆、插件化）与技术栈速查；
+- `docs/桌面AI萌宠功能清单-v1.md`：产品定位、分层、功能清单、核心交互流程、存储与上传限制、P0/P1 验收标准；
+- `docs/技术栈与目录结构规范-v1.md`：技术选型、进程边界、插件契约与类型契约、依赖方向、目录职责、React/Phaser 通信、情绪/关系/随机演出模型、安全边界、资源目录、配置约定与代码组织规则；
+- `docs/MVP任务拆分-v1.md`：六个阶段的阶段目标、任务清单、退出标准与里程碑验收；
+- `docs/配套素材与演出编辑器设计-v1.md`：编辑器定位、数据契约（图集 JSON、候选池、台词模板、调参）、界面分区、功能模块、规则口径对齐与导出物；
+- 各包与插件内 `README.md`（如有）：模块说明与最小用法。
