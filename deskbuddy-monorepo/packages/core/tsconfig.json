@@ -1,0 +1,4 @@
+{
+  "extends": "@deskbuddy/tsconfig/base.json",
+  "include": ["src", "test"]
+}
