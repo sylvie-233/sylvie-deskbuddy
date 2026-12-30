@@ -1,0 +1,54 @@
+import type { AppError } from './errors';
+import type { PerformanceEvent } from './mood';
+import type { PetAction, PetEmotion, PetState } from './pet';
+import type { ConfirmRequest, PluginResult } from './plugin';
+import type { ChatMessage } from './session';
+
+export interface ChatRequest {
+  sessionId: string;
+  message: string;
+}
+
+export interface InvokeToolRequest {
+  pluginId: string;
+  tool: string;
+  args: unknown;
+  sessionId?: string;
+}
+
+/** 一次聊天请求的流式事件（主进程 → 渲染进程） */
+export type AgentStreamEvent =
+  | { type: 'start'; streamId: string; sessionId: string; userMessage: ChatMessage }
+  | { type: 'chunk'; streamId: string; delta: string }
+  | {
+      type: 'tool_call';
+      streamId: string;
+      pluginId: string;
+      pluginName: string;
+      tool: string;
+      args: unknown;
+      callId: string;
+    }
+  | {
+      type: 'tool_result';
+      streamId: string;
+      callId: string;
+      pluginId: string;
+      tool: string;
+      result: PluginResult;
+    }
+  | { type: 'confirm_request'; streamId: string; request: ConfirmRequest }
+  | {
+      type: 'phase';
+      streamId: string;
+      state: PetState;
+      event?: PerformanceEvent;
+      emotion?: PetEmotion;
+      action?: PetAction;
+      intensity?: number;
+      vars?: Record<string, string>;
+      force?: boolean;
+    }
+  | { type: 'done'; streamId: string; sessionId: string; message: ChatMessage }
+  | { type: 'cancelled'; streamId: string; sessionId: string }
+  | { type: 'error'; streamId: string; sessionId?: string; error: AppError };
