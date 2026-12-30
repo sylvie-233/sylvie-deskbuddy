@@ -1,0 +1,655 @@
+import type {
+  AppSettingsWithoutSecrets,
+  BondState,
+  MemoryEntry,
+  PluginSummary,
+  SettingsSnapshot,
+} from '@deskbuddy/types';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import {
+  AuthorizedDirsSection,
+  CharacterSection,
+  GeneralSection,
+  MemorySection,
+  ModelSettingsSection,
+  PersonalitySection,
+  PluginsSection,
+  PrivacySection,
+  SettingsPanel,
+  SpeechSettingsSection,
+  buildSaveSettingsRequest,
+  buildSettingsDraft,
+  mergePetDisplay,
+  mergePrivacySettings,
+} from '../src';
+
+const noop = () => undefined;
+
+const settings: AppSettingsWithoutSecrets = {
+  model: {
+    provider: 'openai-compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    temperature: 0.7,
+    maxOutputTokens: 2048,
+  },
+  speech: {
+    asrEnabled: true,
+    ttsEnabled: false,
+    rate: 1,
+    pitch: 1,
+    volume: 0.9,
+    voice: 'zh-CN-XiaoxiaoNeural',
+    asrProvider: 'web-speech',
+  },
+  personality: {
+    name: 'Sylvie',
+    persona: '温柔、活泼',
+    greeting: '你好呀～',
+  },
+  privacy: {
+    privacyMode: false,
+    uploadDocumentConfirmed: false,
+  },
+  authorizedDirs: ['C:/Docs'],
+};
+
+const snapshot: SettingsSnapshot = {
+  settings,
+  apiKeyConfigured: true,
+  apiKeyMasked: 'sk-****abcd',
+};
+
+const bond: BondState = {
+  score: 42,
+  level: 'familiar',
+  metAt: new Date(2026, 0, 1, 9, 0).getTime(),
+  lastActiveAt: new Date(2026, 0, 2, 10, 30).getTime(),
+  lastPromotedAt: 0,
+  interactions: 7,
+  romanceEnabled: false,
+};
+
+const memoryEntries: MemoryEntry[] = [
+  {
+    id: 'p1',
+    category: 'personality',
+    content: '性格温柔活泼，偶尔小傲娇',
+    tags: ['角色'],
+    createdAt: new Date(2026, 0, 1, 9, 0).getTime(),
+    updatedAt: new Date(2026, 0, 1, 9, 0).getTime(),
+    writable: false,
+  },
+  {
+    id: 'p2',
+    category: 'preference',
+    content: '喜欢喝少糖的奶茶',
+    tags: ['饮品'],
+    createdAt: new Date(2026, 0, 2, 9, 0).getTime(),
+    updatedAt: new Date(2026, 0, 2, 9, 0).getTime(),
+    writable: true,
+  },
+  {
+    id: 'f1',
+    category: 'fact',
+    content: '项目目录在 D 盘',
+    tags: [],
+    createdAt: new Date(2026, 0, 2, 9, 0).getTime(),
+    updatedAt: new Date(2026, 0, 2, 9, 0).getTime(),
+    writable: true,
+  },
+];
+
+const plugins: PluginSummary[] = [
+  {
+    id: 'file-search',
+    name: '文件检索',
+    version: '1.2.0',
+    description: '在授权目录中搜索与打开文件。',
+    permissions: ['fs:read', 'fs:open-external'],
+    tools: [
+      {
+        name: 'search_files',
+        description: '按关键词搜索文件',
+        requiresConfirmation: false,
+      },
+      {
+        name: 'open_file',
+        description: '打开指定文件',
+        requiresConfirmation: true,
+      },
+    ],
+    settings: [
+      { key: 'maxResults', label: '最大结果数', type: 'number', default: 20 },
+      { key: 'includeHidden', label: '包含隐藏文件', type: 'boolean', default: false },
+      {
+        key: 'sortBy',
+        label: '排序方式',
+        type: 'select',
+        default: 'modified',
+        options: [
+          { label: '修改时间', value: 'modified' },
+          { label: '文件名', value: 'name' },
+        ],
+      },
+      { key: 'keyword', label: '默认关键词', type: 'string', placeholder: '例如：报告' },
+    ],
+    cards: ['file-list'],
+    enabled: true,
+  },
+  {
+    id: 'note',
+    name: '笔记',
+    version: '0.9.0',
+    description: '',
+    permissions: [],
+    tools: [],
+    cards: ['note'],
+    enabled: false,
+  },
+];
+
+function panelProps() {
+  return {
+    snapshot,
+    plugins,
+    pluginSettings: {
+      'file-search': { maxResults: 15, sortBy: 'name' },
+    },
+    memory: memoryEntries,
+    bond,
+    speechAvailability: { asr: false, tts: false },
+    onSaveSettings: noop,
+    onPickDirectory: () => null,
+    onTogglePlugin: noop,
+    onSavePluginSettings: noop,
+    onSaveMemory: noop,
+    onForgetMemory: noop,
+    onClearMemory: noop,
+    onRomanceChange: noop,
+  };
+}
+
+describe('SettingsPanel', () => {
+  it('renders the header, all nine tabs and the default model tab', () => {
+    const html = renderToStaticMarkup(<SettingsPanel {...panelProps()} />);
+    expect(html).toContain('aria-label="设置"');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('data-active-tab="model"');
+    for (const tab of ['通用', '模型', '语音', '人格', '角色', '隐私', '授权目录', '插件', '记忆']) {
+      expect(html).toContain(`>${tab}</button>`);
+    }
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('模型设置');
+    expect(html).toContain('服务地址（Base URL）');
+    expect(html).toContain('https://api.deepseek.com/v1');
+    expect(html).toContain('deepseek-chat');
+    expect(html).toContain('API Key 已配置');
+    expect(html).toContain('sk-****abcd');
+    expect(html).toContain('已配置 sk-****abcd');
+    expect(html).toContain('清除已保存的 API Key');
+    expect(html).toContain('保存设置');
+    expect(html).not.toContain('插件管理');
+  });
+
+  it('switches to the requested default tab', () => {
+    const pluginsHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="plugins" />,
+    );
+    expect(pluginsHtml).toContain('data-active-tab="plugins"');
+    expect(pluginsHtml).toContain('插件管理');
+    expect(pluginsHtml).not.toContain('模型设置');
+
+    const memoryHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="memory" />,
+    );
+    expect(memoryHtml).toContain('data-active-tab="memory"');
+    expect(memoryHtml).toContain('记忆管理');
+    expect(memoryHtml).not.toContain('模型设置');
+
+    const generalHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="general" />,
+    );
+    expect(generalHtml).toContain('data-active-tab="general"');
+    expect(generalHtml).toContain('通用设置');
+    expect(generalHtml).not.toContain('模型设置');
+
+    const characterHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="character" />,
+    );
+    expect(characterHtml).toContain('data-active-tab="character"');
+    expect(characterHtml).toContain('角色设置');
+    expect(characterHtml).not.toContain('模型设置');
+  });
+
+  it('renders general tab fields with core pet defaults', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="general" />,
+    );
+    expect(html).toContain('唤起聊天快捷键');
+    expect(html).toContain('name="shortcut"');
+    expect(html).toContain('CommandOrControl+Shift+Space');
+    expect(html).toContain('Electron accelerator');
+    expect(html).toContain('CommandOrControl+Shift+D');
+    expect(html).toContain('name="autoLaunch"');
+    expect(html).toContain('开机自启（默认关闭）');
+    expect(html).toContain('闲置降频阈值（毫秒）');
+    expect(html).toContain('name="idleLowFrequencyMs"');
+    expect(html).toContain('value="30000"');
+    expect(html).toContain('当前约 30 秒');
+  });
+
+  it('renders character tab fields with default values', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="character" />,
+    );
+    expect(html).toContain('窗口置顶');
+    expect(html).toContain('name="alwaysOnTop"');
+    expect(html).toContain('角色缩放');
+    expect(html).toContain('name="scale"');
+    expect(html).toContain('1.00x');
+    expect(html).toContain('角色不透明度');
+    expect(html).toContain('name="opacity"');
+    expect(html).toContain('100%');
+    expect(html).toContain('显示气泡');
+    expect(html).toContain('name="bubblesEnabled"');
+    expect(html).toContain('气泡不透明度');
+    expect(html).toContain('name="bubbleOpacity"');
+    expect(html).toContain('92%');
+  });
+
+  it('submits pet and privacy log fields assembled from draft updates', () => {
+    const draft = buildSettingsDraft(snapshot);
+    expect(draft.pet).toEqual({
+      alwaysOnTop: true,
+      scale: 1,
+      opacity: 1,
+      idleLowFrequencyMs: 30000,
+      bubblesEnabled: true,
+      bubbleOpacity: 0.92,
+      shortcut: 'CommandOrControl+Shift+Space',
+      autoLaunch: false,
+    });
+    expect(draft.privacy.logSavingEnabled).toBe(true);
+
+    const withGeneral = mergePetDisplay(draft.pet, {
+      shortcut: 'CommandOrControl+Shift+D',
+      autoLaunch: true,
+      idleLowFrequencyMs: 45000,
+    });
+    const withCharacter = mergePetDisplay(withGeneral, {
+      alwaysOnTop: false,
+      scale: 1.25,
+      opacity: 0.6,
+      bubblesEnabled: false,
+      bubbleOpacity: 0.5,
+    });
+    const withPrivacy = mergePrivacySettings(draft.privacy, { logSavingEnabled: false });
+    const request = buildSaveSettingsRequest(
+      { ...draft, pet: withCharacter, privacy: withPrivacy },
+      '  sk-new-key  ',
+      false,
+    );
+
+    expect(request.apiKey).toBe('sk-new-key');
+    expect(request.clearApiKey).toBe(false);
+    expect(request.settings.pet).toMatchObject({
+      shortcut: 'CommandOrControl+Shift+D',
+      autoLaunch: true,
+      idleLowFrequencyMs: 45000,
+      alwaysOnTop: false,
+      scale: 1.25,
+      opacity: 0.6,
+      bubblesEnabled: false,
+      bubbleOpacity: 0.5,
+    });
+    expect(request.settings.privacy.logSavingEnabled).toBe(false);
+
+    const clearRequest = buildSaveSettingsRequest(
+      { ...draft, pet: undefined },
+      '',
+      true,
+    );
+    expect(clearRequest.apiKey).toBeUndefined();
+    expect(clearRequest.clearApiKey).toBe(true);
+    expect(clearRequest.settings.pet?.alwaysOnTop).toBe(true);
+    expect(clearRequest.settings.privacy.logSavingEnabled).toBe(true);
+  });
+
+  it('renders each settings tab with its section content', () => {
+    const speech = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="speech" />,
+    );
+    expect(speech).toContain('语音设置');
+    expect(speech).toContain('语音合成（TTS）');
+    expect(speech).toContain('语音识别（ASR）');
+    expect(speech).toContain('当前环境不支持系统语音识别，语音输入可能不可用。');
+    expect(speech).toContain('当前环境不支持系统语音合成，播报功能可能不可用。');
+    expect(speech).toContain('zh-CN-XiaoxiaoNeural');
+
+    const personality = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="personality" />,
+    );
+    expect(personality).toContain('人格设定');
+    expect(personality).toContain('手动编辑人格');
+    expect(personality).toContain('人格设定只读，仅可在此手动修改，对话与插件无法改写。');
+    expect(personality).toContain('readOnly=""');
+    expect(personality).toContain('Sylvie');
+
+    const privacy = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="privacy" />,
+    );
+    expect(privacy).toContain('隐私与上传');
+    expect(privacy).toContain('隐私模式（开启后文档正文与记忆正文不上传模型）');
+    expect(privacy).toContain('已确认允许上传文档正文给云端模型（关闭时每次上传前都会询问）');
+
+    const dirs = renderToStaticMarkup(<SettingsPanel {...panelProps()} defaultTab="dirs" />);
+    expect(dirs).toContain('授权目录');
+    expect(dirs).toContain('C:/Docs');
+    expect(dirs).toContain('aria-label="移除授权目录 C:/Docs"');
+    expect(dirs).toContain('添加授权目录');
+    expect(dirs).toContain('手动添加目录路径');
+  });
+
+  it('renders the plugins tab with permissions, tools and settings fields', () => {
+    const html = renderToStaticMarkup(<SettingsPanel {...panelProps()} defaultTab="plugins" />);
+    expect(html).toContain('data-plugin-id="file-search"');
+    expect(html).toContain('data-plugin-id="note"');
+    expect(html).toContain('文件检索');
+    expect(html).toContain('v1.2.0');
+    expect(html).toContain('读取授权文件');
+    expect(html).toContain('调用系统打开');
+    expect(html).toContain('data-permission="fs:read"');
+    expect(html).toContain('search_files');
+    expect(html).toContain('open_file');
+    expect(html).toContain('需要确认');
+    expect(html).toContain('最大结果数');
+    expect(html).toContain('包含隐藏文件');
+    expect(html).toContain('排序方式');
+    expect(html).toContain('默认关键词');
+    expect(html).toContain('保存插件设置');
+    expect(html).toContain('已启用');
+    expect(html).toContain('已禁用');
+    expect(html).toContain('db-plugin-card--disabled');
+    expect(html).toContain('未声明额外权限');
+    expect(html).toContain('该插件未声明工具');
+    expect(html).toContain('该插件无可配置项');
+  });
+
+  it('renders the memory tab with bond, personality, groups, add form and clear action', () => {
+    const html = renderToStaticMarkup(<SettingsPanel {...panelProps()} defaultTab="memory" />);
+    expect(html).toContain('记忆管理');
+    expect(html).toContain('关系与陪伴');
+    expect(html).toContain('熟悉');
+    expect(html).toContain('熟悉度 42 / 100');
+    expect(html).toContain('累计互动 7 次');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="42"');
+    expect(html).toContain('相遇于 2026-01-01 09:00');
+    expect(html).toContain('最近活跃 2026-01-02 10:30');
+    expect(html).toContain('恋爱向附加表达（默认关闭）');
+    expect(html).toContain('内容红线：保持健康向，不做露骨/色情描写，不带入奴隶、创伤、从属背景，不设计强迫或屈辱向互动。');
+    expect(html).toContain('人格设定（手动维护）');
+    expect(html).toContain('人格设定只读，仅可在此手动修改，对话与插件无法改写。');
+    expect(html).toContain('编辑人格');
+    expect(html).toContain('性格温柔活泼，偶尔小傲娇');
+    expect(html).toContain('用户偏好');
+    expect(html).toContain('事实约定');
+    expect(html).toContain('喜欢喝少糖的奶茶');
+    expect(html).toContain('#饮品');
+    expect(html).toContain('项目目录在 D 盘');
+    expect(html).toContain('添加记忆');
+    expect(html).toContain('清空非人格记忆');
+    expect(html).toContain('创建于 2026-01-02 09:00');
+  });
+
+  it('reflects disabled and saving props', () => {
+    const disabled = renderToStaticMarkup(<SettingsPanel {...panelProps()} disabled />);
+    expect(disabled).toContain('db-settings--disabled');
+    expect(disabled).toContain('当前设置不可编辑');
+    expect(disabled).toContain('disabled=""');
+
+    const saving = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} saving className="extra-settings" />,
+    );
+    expect(saving).toContain('extra-settings');
+    expect(saving).toContain('保存中…');
+    expect(saving).toContain('正在保存…');
+  });
+
+  it('renders unconfigured API key state without masking', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel
+        {...panelProps()}
+        snapshot={{ settings, apiKeyConfigured: false }}
+      />,
+    );
+    expect(html).toContain('API Key 未配置');
+    expect(html).toContain('请输入 API Key');
+    expect(html).not.toContain('sk-****abcd');
+  });
+});
+
+describe('settings sections', () => {
+  it('renders ModelSettingsSection states', () => {
+    const configured = renderToStaticMarkup(
+      <ModelSettingsSection
+        value={settings.model}
+        apiKeyInput=""
+        apiKeyConfigured
+        apiKeyMasked="sk-****abcd"
+        clearApiKey={false}
+        onChange={noop}
+        onApiKeyChange={noop}
+        onClearApiKeyChange={noop}
+      />,
+    );
+    expect(configured).toContain('API Key 已配置');
+    expect(configured).toContain('sk-****abcd');
+    expect(configured).toContain('已配置 sk-****abcd');
+    expect(configured).toContain('留空表示保持已保存的 API Key 不变。');
+    expect(configured).not.toContain('保存后将清除本地已保存的 API Key');
+
+    const fallback = renderToStaticMarkup(
+      <ModelSettingsSection
+        value={{ ...settings.model, temperature: 5, maxOutputTokens: 0 }}
+        apiKeyInput="sk-new"
+        apiKeyConfigured={false}
+        clearApiKey
+        onChange={noop}
+        onApiKeyChange={noop}
+        onClearApiKeyChange={noop}
+      />,
+    );
+    expect(fallback).toContain('API Key 未配置');
+    expect(fallback).toContain('请输入 API Key');
+    expect(fallback).toContain('保存后将清除本地已保存的 API Key，需要重新填写才能继续对话。');
+    expect(fallback).toContain('value="sk-new"');
+  });
+
+  it('renders SpeechSettingsSection switches, ranges and defaults', () => {
+    const html = renderToStaticMarkup(
+      <SpeechSettingsSection
+        value={{ asrEnabled: true, ttsEnabled: true, rate: 1.25, pitch: 0.8, volume: 0.5 }}
+        onChange={noop}
+        availability={{ asr: true, tts: true }}
+      />,
+    );
+    expect(html).toContain('语音设置');
+    expect(html).toContain('语音合成（TTS）');
+    expect(html).toContain('语音识别（ASR）');
+    expect(html).toContain('语音识别提供方');
+    expect(html).toContain('系统语音识别（web-speech）');
+    expect(html).toContain('OpenAI 兼容云端转写');
+    expect(html).toContain('模拟（调试用）');
+    expect(html).toContain('1.3');
+    expect(html).toContain('0.8');
+    expect(html).toContain('50%');
+    expect(html).not.toContain('当前环境不支持系统语音识别');
+  });
+
+  it('renders PersonalitySection as read-only by default', () => {
+    const html = renderToStaticMarkup(
+      <PersonalitySection value={settings.personality} onChange={noop} />,
+    );
+    expect(html).toContain('人格设定');
+    expect(html).toContain('手动编辑人格');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('人格设定只读，仅可在此手动修改，对话与插件无法改写。');
+    expect(html).toContain('当前为只读状态；点击“手动编辑人格”后可编辑，保存设置后生效。');
+    expect(html).toContain('readOnly=""');
+    expect(html).toContain('Sylvie');
+  });
+
+  it('renders PrivacySection privacy-mode alert state', () => {
+    const enabled = renderToStaticMarkup(
+      <PrivacySection
+        value={{ privacyMode: true, uploadDocumentConfirmed: true }}
+        onChange={noop}
+      />,
+    );
+    expect(enabled).toContain('隐私模式（开启后文档正文与记忆正文不上传模型）');
+    expect(enabled).toContain('已确认允许上传文档正文给云端模型（关闭时每次上传前都会询问）');
+    expect(enabled).toContain('隐私模式已开启：文档正文与记忆正文不会上传到模型，仅允许文件名、元数据与普通对话。');
+
+    const disabled = renderToStaticMarkup(
+      <PrivacySection value={{ privacyMode: false, uploadDocumentConfirmed: false }} onChange={noop} />,
+    );
+    expect(disabled).toContain('隐私模式默认关闭；关闭上传确认后，每次上传文档正文前都会弹出确认窗口。');
+  });
+
+  it('renders PrivacySection log saving switch defaulting to on and reflects off state', () => {
+    const defaultOn = renderToStaticMarkup(
+      <PrivacySection value={{ privacyMode: false, uploadDocumentConfirmed: false }} onChange={noop} />,
+    );
+    expect(defaultOn).toContain('保存插件操作日志');
+    expect(defaultOn).toContain('关闭后不再写入本地 logs/plugin-calls.jsonl（会话轨迹仍保留）');
+    expect(defaultOn).toMatch(/name="logSavingEnabled"[^>]*checked/);
+
+    const turnedOff = renderToStaticMarkup(
+      <PrivacySection
+        value={{ privacyMode: false, uploadDocumentConfirmed: false, logSavingEnabled: false }}
+        onChange={noop}
+      />,
+    );
+    expect(turnedOff).toMatch(/name="logSavingEnabled"(?![^>]*checked)/);
+    expect(mergePrivacySettings({ privacyMode: false, uploadDocumentConfirmed: false }, {}).logSavingEnabled).toBe(
+      true,
+    );
+    expect(
+      mergePrivacySettings(
+        { privacyMode: false, uploadDocumentConfirmed: false, logSavingEnabled: true },
+        { logSavingEnabled: false },
+      ).logSavingEnabled,
+    ).toBe(false);
+  });
+
+  it('renders GeneralSection and CharacterSection values and clamps out-of-range input', () => {
+    const general = renderToStaticMarkup(
+      <GeneralSection
+        value={{
+          alwaysOnTop: true,
+          scale: 1,
+          opacity: 1,
+          idleLowFrequencyMs: 30000,
+          bubblesEnabled: true,
+          bubbleOpacity: 0.92,
+          shortcut: 'CommandOrControl+Shift+D',
+          autoLaunch: true,
+        }}
+        onChange={noop}
+      />,
+    );
+    expect(general).toContain('通用设置');
+    expect(general).toContain('CommandOrControl+Shift+D');
+    expect(general).toContain('开机自启（默认关闭）');
+    expect(general).toMatch(/name="autoLaunch"[^>]*checked/);
+    expect(general).toContain('当前约 30 秒');
+
+    const character = renderToStaticMarkup(
+      <CharacterSection
+        value={{
+          alwaysOnTop: false,
+          scale: 1.25,
+          opacity: 0.6,
+          idleLowFrequencyMs: 45000,
+          bubblesEnabled: false,
+          bubbleOpacity: 0.5,
+          shortcut: '',
+          autoLaunch: false,
+        }}
+        onChange={noop}
+      />,
+    );
+    expect(character).toContain('角色设置');
+    expect(character).toContain('1.25x');
+    expect(character).toContain('60%');
+    expect(character).toContain('50%');
+    expect(character).toMatch(/name="alwaysOnTop"(?![^>]*checked)/);
+    expect(character).toMatch(/name="bubblesEnabled"(?![^>]*checked)/);
+
+    expect(mergePetDisplay(undefined, { scale: 9, opacity: 0, idleLowFrequencyMs: 1 })).toMatchObject({
+      alwaysOnTop: true,
+      scale: 2,
+      opacity: 0.2,
+      idleLowFrequencyMs: 5000,
+      bubblesEnabled: true,
+      bubbleOpacity: 0.92,
+      shortcut: 'CommandOrControl+Shift+Space',
+      autoLaunch: false,
+    });
+  });
+
+  it('renders AuthorizedDirsSection empty and populated states', () => {
+    const empty = renderToStaticMarkup(
+      <AuthorizedDirsSection dirs={[]} onPickDirectory={noop} onChange={noop} />,
+    );
+    expect(empty).toContain('尚未添加授权目录');
+    expect(empty).toContain('添加授权目录');
+    expect(empty).toContain('仅列表中的授权目录可被检索、读取与打开；未授权路径会被拒绝访问，插件无法绕过该边界。');
+
+    const filled = renderToStaticMarkup(
+      <AuthorizedDirsSection
+        dirs={['C:/Docs', 'D:/Work']}
+        onPickDirectory={noop}
+        onChange={noop}
+      />,
+    );
+    expect(filled).toContain('C:/Docs');
+    expect(filled).toContain('D:/Work');
+    expect(filled).toContain('aria-label="移除授权目录 C:/Docs"');
+    expect(filled).toContain('aria-label="移除授权目录 D:/Work"');
+  });
+
+  it('renders PluginsSection empty state', () => {
+    const html = renderToStaticMarkup(
+      <PluginsSection
+        plugins={[]}
+        pluginSettings={{}}
+        onToggle={noop}
+        onSaveSettings={noop}
+      />,
+    );
+    expect(html).toContain('暂无已安装插件');
+  });
+
+  it('renders MemorySection without bond data and with empty groups', () => {
+    const html = renderToStaticMarkup(
+      <MemorySection
+        entries={[]}
+        bond={null}
+        onSave={noop}
+        onForget={noop}
+        onClear={noop}
+      />,
+    );
+    expect(html).toContain('暂无关系数据');
+    expect(html).toContain('暂无性格设定条目');
+    expect(html).toContain('暂无偏好记忆');
+    expect(html).toContain('暂无事实记忆');
+    expect(html).toContain('当前环境未提供恋爱向开关回调，开关暂不可用。');
+    expect(html).toContain('清空非人格记忆');
+  });
+});
