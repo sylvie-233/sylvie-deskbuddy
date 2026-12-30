@@ -38,6 +38,7 @@ Sylvie DeskBuddy 是一个 **Electron 桌面 AI 萌宠应用**，由两层长期
 - 技术选型：Electron + Electron Forge + Vite + React 19 + Phaser 4 + TypeScript strict + pnpm workspace + Turborepo；
 - 主进程 / Preload / 渲染进程 / Harness / 插件层职责边界；
 - 插件契约、统一结果结构、隔离要求；
+- 关键类型契约、内置插件工具入参/出参、默认阈值、错误码基线、IPC 通道清单、存储模型；
 - 单向依赖方向与硬性约束；
 - `apps/`、`packages/`、`plugins/` 目录结构；
 - 各包职责、React 与 Phaser 通信规范；
@@ -66,6 +67,7 @@ Sylvie DeskBuddy 是一个 **Electron 桌面 AI 萌宠应用**，由两层长期
 
 - 三类记忆条目：`personality`（人格设定）、`preference`（用户偏好）、`fact`（事实约定）。
 - v1 用本地结构化条目 + 关键词/规则召回，不引入向量数据库，不做自动长期归纳。
+- `personality` 只读，仅设置页手动维护；`preference`/`fact` 可对话沉淀、可遗忘。
 - 记忆数据本地受限存储；隐私模式下不上传记忆正文；用户可查看、编辑、删除、清空。
 
 ### 4.3 插件化原则
