@@ -1,0 +1,50 @@
+{
+  "id": "note",
+  "name": "笔记",
+  "version": "0.1.0",
+  "description": "保存与查看本地 Markdown 笔记",
+  "permissions": ["fs:write"],
+  "tools": [
+    {
+      "name": "create_note",
+      "description": "把指定内容保存为本地 Markdown 笔记；标题缺省时取正文首个非空行前 30 个字符",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "笔记标题（可选）"
+          },
+          "content": {
+            "type": "string",
+            "description": "笔记正文（Markdown 文本）"
+          },
+          "folder": {
+            "type": "string",
+            "description": "可选子文件夹名称（仅单个路径段，位于笔记目录下）"
+          }
+        },
+        "required": ["content"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_notes",
+      "description": "列出本地笔记（按修改时间倒序，默认最多 50 篇）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number",
+            "description": "最多返回条数（1-200，默认 50）"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [],
+  "cards": ["note", "note-list"],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}
