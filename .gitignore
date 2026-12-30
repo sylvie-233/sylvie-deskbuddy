@@ -1,0 +1,27 @@
+node_modules/
+.turbo/
+.vite/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Electron Forge 打包输出
+deskbuddy-monorepo/apps/desktop/out/
+deskbuddy-monorepo/apps/desktop/.vite/
+
+# 本地环境
+.env
+.env.local
+scripts/.env
+backups/
+
+# 测试产物
+test-results/
+playwright-report/

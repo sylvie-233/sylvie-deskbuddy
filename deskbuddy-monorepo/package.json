@@ -1,0 +1,30 @@
+{
+  "name": "sylvie-deskbuddy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sylvie DeskBuddy · 桌面 AI 萌宠应用（Electron + React + Phaser 4）+ 配套素材与演出编辑器（Next.js）",
+  "license": "MIT",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=20.11.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @deskbuddy/desktop start",
+    "dev:editor": "pnpm --filter @deskbuddy/editor dev",
+    "build": "turbo run build",
+    "build:desktop": "pnpm --filter @deskbuddy/desktop package",
+    "build:editor": "pnpm --filter @deskbuddy/editor build",
+    "make": "pnpm --filter @deskbuddy/desktop make",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @deskbuddy/desktop test:e2e",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "clean": "turbo run clean",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md,css,mjs}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "turbo": "^2.5.0"
+  }
+}

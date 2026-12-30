@@ -1,0 +1,7 @@
+{
+  "name": "@deskbuddy/tsconfig",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sylvie DeskBuddy 共享 TypeScript 基础配置",
+  "files": ["base.json", "library.json", "node.json", "react.json"]
+}
