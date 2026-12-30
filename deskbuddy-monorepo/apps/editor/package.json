@@ -1,0 +1,36 @@
+{
+  "name": "@deskbuddy/editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sylvie DeskBuddy 配套素材与演出编辑器（Next.js + React 19 + Canvas，独立开发工具）",
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev -p 5180",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 5180",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rimraf .next .turbo coverage",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@deskbuddy/core": "workspace:*",
+    "@deskbuddy/types": "workspace:*",
+    "fflate": "^0.8.4",
+    "next": "^16.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@deskbuddy/eslint-config": "workspace:*",
+    "@deskbuddy/tsconfig": "workspace:*",
+    "@types/node": "^22.10.5",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "eslint": "^9.18.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2"
+  }
+}
