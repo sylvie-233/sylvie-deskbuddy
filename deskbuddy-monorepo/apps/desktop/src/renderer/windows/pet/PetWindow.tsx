@@ -1,0 +1,845 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DEFAULT_PET_DISPLAY, createInitialBond } from '@deskbuddy/core';
+import { BubbleLayer, PetToolbar } from '@deskbuddy/react';
+import {
+  DEFAULT_PET_HEIGHT,
+  DEFAULT_PET_WIDTH,
+  PerformanceRuntime,
+  createPetGame,
+  petBus,
+} from '@deskbuddy/phaser';
+import type { PetGameHandle, PerformanceRuntimeOptions } from '@deskbuddy/phaser';
+import { SpeechController, WebSpeechTtsProvider } from '@deskbuddy/speech';
+import type {
+  AgentStreamEvent,
+  AppSettingsWithoutSecrets,
+  AtlasAssetsPayload,
+  BondState,
+  BubbleKind,
+  BubbleMessage,
+  PerformanceConfigPayload,
+  PetPerformancePayload,
+  PhaseSignal,
+} from '@deskbuddy/types';
+import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
+import { messageFromError } from '../../lib/errors';
+import {
+  applyPerformancePayload,
+  atlasPayloadSignature,
+  bondStateKey,
+  buildPoolFromPayload,
+  isValidAtlasPayload,
+  scriptHoldMs,
+} from '../../lib/performance';
+import { readSpeechAvailability, speechSettingsFrom } from '../../lib/speech';
+import { useBubbleStore } from '../../stores/bubbleStore';
+import type { BubbleInput } from '../../stores/bubbleStore';
+import { selectActiveConfirm, useConfirmStore } from '../../stores/confirmStore';
+
+const CLICK_LINES: readonly string[] = ['我在呢～', '怎么啦？', '嗯嗯？', '陪你一起～'];
+const CLICK_BUBBLE_THROTTLE_MS = 900;
+const FALLBACK_BUBBLE_MS = 4000;
+
+async function readPerformanceConfigSafe(): Promise<PerformanceConfigPayload | null> {
+  try {
+    const payload = await window.deskBuddy?.agent?.getPerformanceConfig?.();
+    return payload ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function readSettingsSafe(): Promise<AppSettingsWithoutSecrets | null> {
+  try {
+    const snapshot = await window.deskBuddy?.settings?.get?.();
+    return snapshot?.settings ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function readBondSafe(): Promise<BondState | null> {
+  try {
+    const bond = await window.deskBuddy?.memory?.getBond?.();
+    return bond ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 读取编辑器导出的图集资源；preload 尚未提供该方法或调用失败时回退 null */
+async function readAtlasAssetsSafe(): Promise<AtlasAssetsPayload | null> {
+  try {
+    const agent = window.deskBuddy?.agent;
+    if (!agent || typeof agent.getAtlasAssets !== 'function') return null;
+    const payload = await agent.getAtlasAssets();
+    return payload ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 图集校验告警写入控制台，非阻塞且避免启动时打扰用户 */
+function logAtlasDiagnostics(payload: AtlasAssetsPayload | null): void {
+  if (!payload || typeof payload !== 'object') return;
+  const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+  for (const warning of warnings) {
+    console.warn('[PetWindow] 图集校验警告：', warning);
+  }
+  const errors = Array.isArray(payload.errors) ? payload.errors : [];
+  for (const error of errors) {
+    console.warn('[PetWindow] 图集校验错误：', error);
+  }
+}
+
+function rectContains(
+  rect: DOMRect | null | undefined,
+  x: number,
+  y: number,
+  padding: number,
+): boolean {
+  if (!rect) return false;
+  const left = typeof rect.left === 'number' ? rect.left : 0;
+  const top = typeof rect.top === 'number' ? rect.top : 0;
+  const width = typeof rect.width === 'number' ? rect.width : 0;
+  const height = typeof rect.height === 'number' ? rect.height : 0;
+  const right = typeof rect.right === 'number' ? rect.right : left + width;
+  const bottom = typeof rect.bottom === 'number' ? rect.bottom : top + height;
+  if (!(right > left && bottom > top)) return false;
+  return x >= left - padding && x <= right + padding && y >= top - padding && y <= bottom + padding;
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+/**
+ * 宠物窗：
+ * - Phaser 占位角色 + PerformanceRuntime 演出调度 + petBus 事件桥接；
+ * - 气泡层、确认弹窗、悬浮工具栏的 React 叠层；
+ * - 鼠标穿透：仅工具栏/气泡/角色舞台/确认弹窗区域拦截点击，其余透明区域穿透桌面；
+ * - TTS 播报当前台词；收到设置/演出配置/关系变化广播时即时更新运行时。
+ */
+export function PetWindow() {
+  const bubbles = useBubbleStore((state) => state.bubbles);
+  const pushBubble = useBubbleStore((state) => state.push);
+  const removeBubble = useBubbleStore((state) => state.remove);
+  const activeConfirm = useConfirmStore(selectActiveConfirm);
+
+  const [settings, setSettings] = useState<AppSettingsWithoutSecrets | null>(null);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [micAvailable] = useState<boolean>(() => readSpeechAvailability().ui.asr);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const bubbleAreaRef = useRef<HTMLDivElement | null>(null);
+  const phaserParentRef = useRef<HTMLDivElement | null>(null);
+  const runtimeRef = useRef<PerformanceRuntime | null>(null);
+  const speechRef = useRef<SpeechController | null>(null);
+  const gameRef = useRef<PetGameHandle | null>(null);
+  const settingsRef = useRef<AppSettingsWithoutSecrets | null>(null);
+  const lastSavedBondKeyRef = useRef<string>('');
+
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const passthroughRef = useRef(false);
+  const draggingRef = useRef(false);
+  const stageReadyRef = useRef(false);
+  const confirmOpenRef = useRef(false);
+  const initErrorRef = useRef(false);
+  const welcomeShownRef = useRef(false);
+  const clickIndexRef = useRef(0);
+  const lastClickAtRef = useRef(0);
+
+  const applyPassthrough = useCallback((ignore: boolean, force = false) => {
+    const next = Boolean(ignore);
+    if (!force && passthroughRef.current === next) return;
+    passthroughRef.current = next;
+    try {
+      window.deskBuddy?.pet?.setMousePassthrough?.(next);
+    } catch {
+      // 忽略穿透 IPC 异常
+    }
+  }, []);
+
+  const isPointInteractive = useCallback((x: number, y: number): boolean => {
+    const toolbar = toolbarRef.current;
+    if (toolbar && rectContains(toolbar.getBoundingClientRect(), x, y, 8)) return true;
+
+    const bubbleArea = bubbleAreaRef.current;
+    if (bubbleArea) {
+      let hasBubbleContent = false;
+      try {
+        hasBubbleContent = Boolean(bubbleArea.querySelector('.db-bubble-layer, .db-bubble'));
+      } catch {
+        hasBubbleContent = false;
+      }
+      if (hasBubbleContent && rectContains(bubbleArea.getBoundingClientRect(), x, y, 6)) {
+        return true;
+      }
+      try {
+        const nodes = bubbleArea.querySelectorAll('.db-bubble');
+        for (const node of Array.from(nodes)) {
+          if (rectContains(node.getBoundingClientRect(), x, y, 4)) return true;
+        }
+      } catch {
+        // 忽略查询异常
+      }
+    }
+
+    const stage = stageRef.current;
+    if (stageReadyRef.current && stage && rectContains(stage.getBoundingClientRect(), x, y, 8)) {
+      return true;
+    }
+    return false;
+  }, []);
+
+  const handleToggleChat = () => {
+    setChatOpen((prev) => !prev);
+    try {
+      window.deskBuddy.pet.toggleChat();
+    } catch {
+      // 忽略 IPC 异常
+    }
+  };
+
+  const handleToggleMic = () => {
+    setChatOpen(true);
+    try {
+      window.deskBuddy.pet.showChat();
+    } catch {
+      // 忽略 IPC 异常
+    }
+  };
+
+  const handleOpenSettings = () => {
+    try {
+      window.deskBuddy.pet.openSettings();
+    } catch {
+      // 忽略 IPC 异常
+    }
+  };
+
+  const handleStopSpeaking = () => {
+    try {
+      speechRef.current?.stopSpeaking();
+    } catch {
+      // 忽略停止播报异常
+    }
+  };
+
+  const handleHide = () => {
+    try {
+      speechRef.current?.stopSpeaking();
+    } catch {
+      // 忽略停止播报异常
+    }
+    setChatOpen(false);
+    applyPassthrough(false, true);
+    try {
+      window.deskBuddy.pet.hideWindow();
+    } catch {
+      // 忽略 IPC 异常
+    }
+  };
+
+  // ── 鼠标穿透监听：仅交互热区拦截点击 ────────────────────────────────────
+  useEffect(() => {
+    applyPassthrough(false, true);
+
+    const handleMouseMove = (event: MouseEvent) => {
+      const x = event.clientX;
+      const y = event.clientY;
+      lastPointerRef.current = { x, y };
+      if (confirmOpenRef.current || draggingRef.current || initErrorRef.current) {
+        applyPassthrough(false);
+        return;
+      }
+      if (!stageReadyRef.current) {
+        applyPassthrough(false);
+        return;
+      }
+      applyPassthrough(!isPointInteractive(x, y));
+    };
+
+    const handleMouseLeave = () => {
+      lastPointerRef.current = null;
+      if (!draggingRef.current) applyPassthrough(false, true);
+    };
+
+    const handleBlur = () => {
+      if (!draggingRef.current) applyPassthrough(false, true);
+    };
+
+    const handlePointerEnd = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      applyPassthrough(false, true);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseleave', handleMouseLeave);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+
+    const unsubDragStart = petBus.on('pet:drag-start', () => {
+      draggingRef.current = true;
+      applyPassthrough(false, true);
+    });
+    const unsubDragEnd = petBus.on('pet:drag-end', () => {
+      draggingRef.current = false;
+      applyPassthrough(false, true);
+    });
+
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+      try {
+        unsubDragStart();
+      } catch {
+        // 忽略取消订阅异常
+      }
+      try {
+        unsubDragEnd();
+      } catch {
+        // 忽略取消订阅异常
+      }
+      draggingRef.current = false;
+      lastPointerRef.current = null;
+      applyPassthrough(false, true);
+    };
+  }, [applyPassthrough, isPointInteractive]);
+
+  // ConfirmDialog 打开时强制关闭穿透，关闭后恢复可交互（下一次 mousemove 再判定）
+  useEffect(() => {
+    confirmOpenRef.current = activeConfirm !== null;
+    applyPassthrough(false, true);
+  }, [activeConfirm, applyPassthrough]);
+
+  useEffect(() => {
+    initErrorRef.current = initError !== null;
+    if (initError !== null) applyPassthrough(false, true);
+  }, [initError, applyPassthrough]);
+
+  // ── 初始化运行时、语音、Phaser 角色与全部事件订阅 ─────────────────────────
+  useEffect(() => {
+    let disposed = false;
+    const unsubscribers: Array<() => void> = [];
+    let tickTimer: ReturnType<typeof setInterval> | null = null;
+    let scriptTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearScriptTimer = () => {
+      if (scriptTimer !== null) {
+        clearTimeout(scriptTimer);
+        scriptTimer = null;
+      }
+    };
+
+    const subscribe = (fn: () => unknown) => {
+      try {
+        const unsub = fn();
+        if (typeof unsub === 'function') {
+          unsubscribers.push(unsub as () => void);
+        }
+      } catch {
+        // 单个订阅失败不影响其他订阅
+      }
+    };
+
+    const emitBubble = (text: string, kind: BubbleKind = 'line', durationMs?: number): string => {
+      if (disposed) return '';
+      const content = typeof text === 'string' ? text.trim() : '';
+      if (content.length === 0) return '';
+      const input: BubbleInput = { text: content, kind };
+      if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) {
+        input.durationMs = durationMs;
+      }
+      return pushBubble(input);
+    };
+
+    const bubbleDurationMs = (): number => {
+      const value = runtimeRef.current?.tuning.bubbleDurationMs;
+      return typeof value === 'number' && Number.isFinite(value) && value > 0
+        ? value
+        : FALLBACK_BUBBLE_MS;
+    };
+
+    const setup = async () => {
+      let currentAtlasSignature = 'placeholder';
+      let atlasReloadSeq = 0;
+
+      const [perfResult, settingsResult, bondResult, atlasResult] = await Promise.all([
+        readPerformanceConfigSafe(),
+        readSettingsSafe(),
+        readBondSafe(),
+        readAtlasAssetsSafe(),
+      ]);
+      if (disposed) return;
+      logAtlasDiagnostics(atlasResult);
+
+      if (settingsResult) {
+        settingsRef.current = settingsResult;
+        setSettings(settingsResult);
+      }
+
+      const initialBond = bondResult ?? createInitialBond(Date.now());
+      lastSavedBondKeyRef.current = bondStateKey(initialBond);
+
+      // 语音播报控制器：设置通过 ref 实时读取
+      const speech = new SpeechController({
+        tts: new WebSpeechTtsProvider(),
+        getSettings: () => speechSettingsFrom(settingsRef.current?.speech),
+        onStateChange: (speaking) => {
+          if (disposed) return;
+          setTtsSpeaking(speaking);
+          try {
+            petBus.emit('pet:speaking', { speaking });
+          } catch {
+            // 忽略广播异常
+          }
+        },
+        onError: (speechError) => {
+          if (disposed) return;
+          emitBubble(`语音播报失败：${speechError.message}`, 'error', bubbleDurationMs());
+        },
+      });
+      speechRef.current = speech;
+
+      const pool = buildPoolFromPayload(perfResult);
+      const runtimeOptions: PerformanceRuntimeOptions = {
+        bond: initialBond,
+        bus: petBus,
+        placeholderAssets: true,
+        onBondChange: (nextBond) => {
+          if (disposed || !nextBond) return;
+          const key = bondStateKey(nextBond);
+          if (lastSavedBondKeyRef.current === key) return;
+          lastSavedBondKeyRef.current = key;
+          try {
+            void window.deskBuddy.memory
+              .saveBond(nextBond)
+              .then((saved) => {
+                if (saved) lastSavedBondKeyRef.current = bondStateKey(saved);
+              })
+              .catch(() => {
+                if (lastSavedBondKeyRef.current === key) lastSavedBondKeyRef.current = '';
+              });
+          } catch {
+            if (lastSavedBondKeyRef.current === key) lastSavedBondKeyRef.current = '';
+          }
+        },
+        onMoodChange: (mood) => {
+          if (disposed) return;
+          try {
+            window.deskBuddy.pet.reportMood(mood);
+          } catch {
+            // 忽略情绪回传异常
+          }
+        },
+      };
+      if (pool) runtimeOptions.pool = pool;
+      if (perfResult) {
+        if (Array.isArray(perfResult.templates)) runtimeOptions.templates = perfResult.templates;
+        if (perfResult.tuning && typeof perfResult.tuning === 'object') {
+          runtimeOptions.tuning = perfResult.tuning;
+        }
+      }
+
+      const runtime = new PerformanceRuntime(runtimeOptions);
+      runtimeRef.current = runtime;
+
+      // 创建 Phaser 角色：有合法图集时加载图集，否则回退程序化占位角色
+      const createGameForAtlas = (atlas: AtlasAssetsPayload | null): PetGameHandle => {
+        const parent = phaserParentRef.current;
+        if (!parent) throw new Error('宠物舞台容器未就绪');
+        const display = settingsRef.current?.pet ?? DEFAULT_PET_DISPLAY;
+        return createPetGame({
+          parent,
+          width: DEFAULT_PET_WIDTH,
+          height: DEFAULT_PET_HEIGHT,
+          transparent: true,
+          ...(atlas
+            ? {
+                placeholderOnly: false,
+                atlas: { document: atlas.document, imageUrl: atlas.imageDataUrl },
+              }
+            : { placeholderOnly: true }),
+          idleLowFrequencyMs: display.idleLowFrequencyMs,
+          bus: petBus,
+          onDragMove: (dx, dy) => {
+            try {
+              window.deskBuddy?.pet?.moveBy?.(dx, dy);
+            } catch {
+              // 忽略移动异常
+            }
+          },
+          onDragEnd: () => {
+            draggingRef.current = false;
+            applyPassthrough(false, true);
+          },
+        });
+      };
+
+      // 销毁旧句柄并创建新句柄；旧句柄 destroy 会释放控制器订阅、场景计时器与 Phaser 实例
+      const replaceGame = (atlas: AtlasAssetsPayload | null): void => {
+        const previous = gameRef.current;
+        if (previous) {
+          gameRef.current = null;
+          try {
+            previous.destroy();
+          } catch {
+            // 忽略旧游戏销毁异常
+          }
+        }
+        try {
+          const game = createGameForAtlas(atlas);
+          gameRef.current = game;
+          stageReadyRef.current = true;
+          setInitError(null);
+        } catch (error) {
+          stageReadyRef.current = false;
+          if (disposed) return;
+          const detail = messageFromError(error, '角色初始化失败');
+          setInitError(detail);
+          emitBubble(`角色初始化失败：${detail}`, 'error', bubbleDurationMs());
+        }
+      };
+
+      const reloadAtlas = async (): Promise<void> => {
+        const seq = ++atlasReloadSeq;
+        const payload = await readAtlasAssetsSafe();
+        if (disposed || seq !== atlasReloadSeq) return;
+        logAtlasDiagnostics(payload);
+        const nextAtlas = isValidAtlasPayload(payload) ? payload : null;
+        const signature = atlasPayloadSignature(nextAtlas);
+        if (signature === currentAtlasSignature) return;
+        currentAtlasSignature = signature;
+        replaceGame(nextAtlas);
+      };
+
+      const initialAtlas = isValidAtlasPayload(atlasResult) ? atlasResult : null;
+      currentAtlasSignature = atlasPayloadSignature(initialAtlas);
+      replaceGame(initialAtlas);
+
+      // ── petBus 事件：演出 / 点击 / 进度气泡 ─────────────────────────────
+      const handlePerformance = (payload: PetPerformancePayload) => {
+        if (disposed || !payload || !payload.script) return;
+        const script = payload.script;
+        clearScriptTimer();
+        if (script.event === 'idle') return;
+
+        const lineText = typeof script.lineText === 'string' ? script.lineText.trim() : '';
+        if (lineText.length > 0) {
+          const kind: BubbleKind =
+            script.event === 'waiting' ? 'confirm' : script.event === 'error' ? 'error' : 'line';
+          const input: BubbleInput = {
+            text: lineText,
+            kind,
+            durationMs: bubbleDurationMs(),
+          };
+          if (script.event !== undefined) input.event = script.event;
+          pushBubble(input);
+
+          if (
+            payload.speak !== false &&
+            settingsRef.current?.speech.ttsEnabled === true &&
+            speechRef.current
+          ) {
+            try {
+              void speechRef.current.speak(lineText).catch(() => undefined);
+            } catch {
+              // 忽略播报异常
+            }
+          }
+        }
+
+        const delay = scriptHoldMs(script);
+        scriptTimer = setTimeout(() => {
+          scriptTimer = null;
+          if (disposed) return;
+          const current = runtimeRef.current;
+          if (current && current.currentScript === script && current.isBusy) {
+            try {
+              current.complete();
+            } catch {
+              // 忽略结束演出异常
+            }
+          }
+        }, delay);
+      };
+
+      const handleClicked = () => {
+        if (disposed) return;
+        try {
+          runtimeRef.current?.recordPositiveInteraction();
+        } catch {
+          // 忽略互动累计异常
+        }
+        const now = Date.now();
+        if (now - lastClickAtRef.current < CLICK_BUBBLE_THROTTLE_MS) return;
+        lastClickAtRef.current = now;
+        const line = CLICK_LINES[clickIndexRef.current % CLICK_LINES.length] ?? '我在呢～';
+        clickIndexRef.current += 1;
+        emitBubble(line, 'line', bubbleDurationMs());
+      };
+
+      const handleRuntimeBubble = (message: BubbleMessage) => {
+        if (disposed || !message || typeof message.text !== 'string') return;
+        const text = message.text.trim();
+        if (text.length === 0) return;
+        const input: BubbleInput = { text, kind: message.kind || 'process' };
+        if (typeof message.id === 'string' && message.id.length > 0) input.id = message.id;
+        if (typeof message.at === 'number' && Number.isFinite(message.at)) input.at = message.at;
+        if (
+          typeof message.durationMs === 'number' &&
+          Number.isFinite(message.durationMs) &&
+          message.durationMs > 0
+        ) {
+          input.durationMs = message.durationMs;
+        }
+        if (message.event !== undefined) input.event = message.event;
+        if (message.streaming !== undefined) input.streaming = message.streaming;
+        pushBubble(input);
+      };
+
+      subscribe(() => petBus.on('pet:performance', handlePerformance));
+      subscribe(() => petBus.on('pet:clicked', handleClicked));
+      subscribe(() => petBus.on('pet:bubble', handleRuntimeBubble));
+
+      // ── 主进程广播：Agent 事件 / 设置 / 关系 / 演出配置 ──────────────────
+      const handleAgentEvent = (event: AgentStreamEvent) => {
+        if (disposed || !event || typeof event !== 'object') return;
+        const current = runtimeRef.current;
+        if (event.type === 'phase') {
+          if (!current) return;
+          const signal: PhaseSignal = { state: event.state };
+          if (event.event !== undefined) signal.event = event.event;
+          if (event.emotion !== undefined) signal.emotion = event.emotion;
+          if (event.action !== undefined) signal.action = event.action;
+          if (event.intensity !== undefined) signal.intensity = event.intensity;
+          if (event.vars !== undefined) signal.vars = event.vars;
+          if (event.force !== undefined) signal.force = event.force;
+          try {
+            current.applyPhase(signal, {
+              source: 'agent',
+              speak: true,
+              longRunning: event.state === 'thinking' || event.state === 'searching',
+            });
+          } catch {
+            // 忽略 applyPhase 异常
+          }
+          return;
+        }
+        if (event.type === 'tool_result') {
+          const result = event.result;
+          const toolName = result?.tool || event.tool || event.pluginId || '工具';
+          if (result && result.ok) {
+            const message =
+              typeof result.message === 'string' && result.message.trim().length > 0
+                ? result.message.trim()
+                : `工具 ${toolName} 已完成`;
+            emitBubble(message, 'line', bubbleDurationMs());
+          } else {
+            const code = result?.error?.code ?? 'PLUGIN_FAILED';
+            const message =
+              result?.error?.message || result?.message || '工具执行失败';
+            emitBubble(
+              `工具 ${toolName} 执行失败（${code}）：${message}`,
+              'error',
+              bubbleDurationMs(),
+            );
+          }
+          return;
+        }
+        if (event.type === 'error') {
+          const code = event.error?.code ?? 'INTERNAL_ERROR';
+          const message = event.error?.message || '发生未知错误';
+          emitBubble(`出错了（${code}）：${message}`, 'error', bubbleDurationMs());
+        }
+      };
+
+      const handleSettingsUpdated = (next: AppSettingsWithoutSecrets) => {
+        if (disposed || !next) return;
+        const previous = settingsRef.current;
+        settingsRef.current = next;
+        setSettings(next);
+        if (next.speech?.ttsEnabled === false) {
+          try {
+            speechRef.current?.stopSpeaking();
+          } catch {
+            // 忽略停止播报异常
+          }
+        }
+        const previousPerformance = previous?.performance ?? {};
+        const nextPerformance = next.performance ?? {};
+        if (JSON.stringify(previousPerformance) !== JSON.stringify(nextPerformance)) {
+          void readPerformanceConfigSafe().then((payload) => {
+            if (disposed || !payload) return;
+            const current = runtimeRef.current;
+            if (!current) return;
+            try {
+              applyPerformancePayload(current, payload);
+            } catch {
+              // 忽略配置更新异常
+            }
+          });
+        }
+      };
+
+      const handlePerformanceConfig = (payload: PerformanceConfigPayload) => {
+        if (disposed || !payload || typeof payload !== 'object') return;
+        const current = runtimeRef.current;
+        if (!current) return;
+        try {
+          applyPerformancePayload(current, payload);
+        } catch {
+          // 忽略配置更新异常
+        }
+        // 重载演出配置时同步重新读取图集；内容变化才重建宠物游戏
+        void reloadAtlas().catch(() => undefined);
+      };
+
+      const handleBondBroadcast = (bond: BondState) => {
+        if (disposed || !bond) return;
+        lastSavedBondKeyRef.current = bondStateKey(bond);
+        const current = runtimeRef.current;
+        if (!current) return;
+        try {
+          current.setRomanceEnabled(bond.romanceEnabled === true);
+        } catch {
+          // 忽略关系更新异常
+        }
+      };
+
+      subscribe(() => window.deskBuddy.pet.onAgentEvent(handleAgentEvent));
+      subscribe(() => window.deskBuddy.pet.onSettingsUpdated(handleSettingsUpdated));
+      subscribe(() => window.deskBuddy.pet.onBondChange(handleBondBroadcast));
+      subscribe(() => window.deskBuddy.agent.onPerformanceConfig(handlePerformanceConfig));
+
+      // 每 500ms 驱动一次运行时 tick（超时回落与长任务进度）
+      tickTimer = setInterval(() => {
+        if (disposed) return;
+        try {
+          runtimeRef.current?.tick();
+        } catch {
+          // 忽略 tick 异常
+        }
+      }, 500);
+
+      // 欢迎语：仅首次展示（StrictMode 下通过 ref 防重复）
+      const greeting = settingsRef.current?.personality?.greeting;
+      if (
+        !welcomeShownRef.current &&
+        typeof greeting === 'string' &&
+        greeting.trim().length > 0
+      ) {
+        welcomeShownRef.current = true;
+        emitBubble(greeting.trim(), 'line', bubbleDurationMs());
+      }
+    };
+
+    void setup().catch((error) => {
+      if (disposed) return;
+      const detail = messageFromError(error, '角色初始化失败');
+      setInitError(detail);
+      try {
+        pushBubble({ text: `角色初始化失败：${detail}`, kind: 'error', durationMs: 6000 });
+      } catch {
+        // 忽略气泡推送异常
+      }
+    });
+
+    return () => {
+      disposed = true;
+      clearScriptTimer();
+      if (tickTimer !== null) {
+        clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      for (const unsub of unsubscribers.splice(0)) {
+        try {
+          unsub();
+        } catch {
+          // 忽略取消订阅异常
+        }
+      }
+      const speech = speechRef.current;
+      speechRef.current = null;
+      if (speech) {
+        try {
+          speech.dispose();
+        } catch {
+          // 忽略语音释放异常
+        }
+      }
+      const game = gameRef.current;
+      gameRef.current = null;
+      if (game) {
+        try {
+          game.destroy();
+        } catch {
+          // 忽略游戏销毁异常
+        }
+      }
+      runtimeRef.current = null;
+      stageReadyRef.current = false;
+      draggingRef.current = false;
+      lastPointerRef.current = null;
+      applyPassthrough(false, true);
+    };
+  }, [applyPassthrough, pushBubble]);
+
+  const petDisplay = settings?.pet ?? DEFAULT_PET_DISPLAY;
+  const displayScale = clampNumber(petDisplay.scale, 1, 0.5, 2);
+  const displayOpacity = clampNumber(petDisplay.opacity, 1, 0.2, 1);
+  const bubbleOpacity = clampNumber(petDisplay.bubbleOpacity, 0.92, 0, 1);
+  const bubblesEnabled = petDisplay.bubblesEnabled !== false;
+
+  return (
+    <div className="pet-root">
+      <div className="pet-toolbar-wrap" ref={toolbarRef}>
+        <PetToolbar
+          chatOpen={chatOpen}
+          onToggleChat={handleToggleChat}
+          onOpenSettings={handleOpenSettings}
+          onHide={handleHide}
+          onToggleMic={handleToggleMic}
+          micAvailable={micAvailable}
+          ttsSpeaking={ttsSpeaking}
+          onStopSpeaking={handleStopSpeaking}
+        />
+      </div>
+
+      <div className="pet-bubbles" ref={bubbleAreaRef}>
+        <BubbleLayer
+          bubbles={bubbles}
+          opacity={bubbleOpacity}
+          enabled={bubblesEnabled}
+          onExpire={removeBubble}
+        />
+      </div>
+
+      <div
+        className="pet-stage"
+        ref={stageRef}
+        style={{ transform: `scale(${displayScale})`, opacity: displayOpacity }}
+      >
+        <div className="pet-stage__canvas" ref={phaserParentRef} />
+      </div>
+
+      {initError !== null ? (
+        <div className="pet-init-error" role="alert">
+          角色初始化失败：{initError}
+        </div>
+      ) : null}
+
+      <GlobalConfirmDialog />
+    </div>
+  );
+}
