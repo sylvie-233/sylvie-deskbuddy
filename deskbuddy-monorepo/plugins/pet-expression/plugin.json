@@ -1,0 +1,43 @@
+{
+  "id": "pet-expression",
+  "name": "角色表现建议",
+  "version": "0.1.0",
+  "description": "提交角色状态、情绪与动作建议，由宿主校验后驱动表现层",
+  "permissions": ["pet:expression"],
+  "tools": [
+    {
+      "name": "set_pet_state",
+      "description": "向宿主提交角色外在状态、情绪、动作与强度建议；最终由宿主校验后决定是否播放，不会直接操作表现层",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["idle", "listening", "thinking", "searching", "success", "error", "waiting_confirm", "speaking"],
+            "description": "角色外在状态"
+          },
+          "emotion": {
+            "type": "string",
+            "enum": ["neutral", "calm", "happy", "excited", "thinking", "focused", "confused", "surprised", "shy", "annoyed", "sad"],
+            "description": "可选角色情绪"
+          },
+          "action": {
+            "type": "string",
+            "enum": ["idle", "blink", "nod", "wave", "point", "search", "celebrate", "wait_confirm"],
+            "description": "可选角色动作"
+          },
+          "intensity": {
+            "type": "number",
+            "description": "可选表现强度，范围 0~1；越界会被钳制到合法区间"
+          }
+        },
+        "required": ["state"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [],
+  "cards": [],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@deskbuddy/plugin-pet-expression",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sylvie DeskBuddy 角色表现插件：提交角色状态/情绪/动作建议，由宿主校验后驱动表现层",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "files": ["src", "plugin.json"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "clean": "rimraf .turbo coverage"
+  },
+  "dependencies": {
+    "@deskbuddy/core": "workspace:*",
+    "@deskbuddy/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@deskbuddy/eslint-config": "workspace:*",
+    "@deskbuddy/tsconfig": "workspace:*",
+    "eslint": "^9.18.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.2"
+  }
+}
