@@ -1,0 +1,80 @@
+{
+  "id": "todo",
+  "name": "待办",
+  "version": "0.1.0",
+  "description": "记录与管理本地待办事项",
+  "permissions": ["fs:write"],
+  "tools": [
+    {
+      "name": "create_todo",
+      "description": "记录一条本地待办事项",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "待办内容"
+          },
+          "dueAt": {
+            "type": "number",
+            "description": "可选截止时间（毫秒时间戳，必须为正数）"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_todos",
+      "description": "列出本地待办事项（未完成优先，按截止/创建时间倒序）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "includeDone": {
+            "type": "boolean",
+            "description": "是否包含已完成事项（默认包含）"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "complete_todo",
+      "description": "把指定待办标记为已完成或恢复为未完成",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "todoId": {
+            "type": "string",
+            "description": "待办 ID"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "目标完成状态（默认 true 标记完成）"
+          }
+        },
+        "required": ["todoId"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_todo",
+      "description": "删除指定待办事项",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "todoId": {
+            "type": "string",
+            "description": "待办 ID"
+          }
+        },
+        "required": ["todoId"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [],
+  "cards": ["todo", "todo-list"],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}
