@@ -7,7 +7,7 @@
 - Git 根目录是 `sylvie-deskbuddy/`；**业务代码全部位于 `deskbuddy-monorepo/`**，不要在仓根直接新建 apps/packages。
 - 仓根：
   - `docs/`：产品功能清单、技术栈与目录结构规范、MVP 任务拆分、编辑器设计、截图（`docs/screenshots/`）与赞助二维码；`docs/README.md` 为文档索引；
-  - `README.md`、`CLAUDE.md`、`LICENSE`、`.gitignore`。
+  - `README.md`、`CLAUDE.md`、`LICENSE`、`.gitignore`、`manage.ps1`（仓根本地运维脚本：status / install / dev / build / make / test / lint / typecheck / check / e2e / open / logs / backup / clean / help，备份输出到已忽略的 `backups/`）。
 - `deskbuddy-monorepo/`（pnpm workspace + Turborepo）：
   - `apps/desktop`：Electron Forge 8 + Vite 8 + React 19 + Phaser 4 桌面端（宠物窗 / 聊天窗 / 设置窗）；
   - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；
@@ -53,6 +53,7 @@ pnpm format              # prettier --write
 
 - `pnpm test:e2e` 默认在 `apps/desktop/out/` 查找打包产物；可用 `DESKBUDDY_E2E_EXE`、`DESKBUDDY_E2E_NO_RETRY=1`、`DESKBUDDY_E2E_KEEP_TMP=1` 覆盖。截图输出到 `apps/desktop/out/e2e-screenshots/`（已在 `.gitignore` 忽略）。
 - 直接运行某个包测试：`pnpm --filter @deskbuddy/core test` 等；`apps/desktop` 自身无单元测试（`vitest run --passWithNoTests`）。
+- 仓根 `manage.ps1`（需 PowerShell 7+，在 `sylvie-deskbuddy/` 下执行 `pwsh ./manage.ps1 <Action>`）封装同样的 pnpm 操作：`-Target desktop|editor|all` 过滤目标，`-Force` 用于 build 忽略缓存 / clean 跳过确认，`e2e` 支持 `-NoBuild`、`-KeepTmp`、`-NoRetry`、`-Exe <path>`（分别映射 `DESKBUDDY_E2E_*`），`backup` 默认排除 `config/api-key.enc`（`-IncludeSecrets` 才包含），`status` / `logs` / `backup` 可用 `-UserData <dir>` 或 `DESKBUDDY_USER_DATA` 覆盖用户数据目录。
 - 编辑器需要复用 `@deskbuddy/core` 的纯规则，依赖其源码直出（`exports` 指向 `src/index.ts`），`apps/editor/next.config.ts` 已配置 `transpilePackages: ['@deskbuddy/types', '@deskbuddy/core']`。
 
 ## 分层与数据流

@@ -77,6 +77,20 @@ pnpm lint
 pnpm build
 ```
 
+仓库根目录提供 `manage.ps1` 封装常用本地运维操作（Windows + PowerShell 7+）：
+
+```powershell
+pwsh ./manage.ps1 status              # 环境、产物、编辑器服务、配置、用户数据与备份状态
+pwsh ./manage.ps1 dev -Target desktop # 新窗口启动桌面端开发
+pwsh ./manage.ps1 dev -Target editor  # 新窗口启动编辑器开发
+pwsh ./manage.ps1 build -Target all   # 打包桌面端并构建编辑器
+pwsh ./manage.ps1 check               # typecheck + lint + test
+pwsh ./manage.ps1 e2e                 # 打包产物 E2E 冒烟（缺少产物时自动先打包）
+pwsh ./manage.ps1 backup              # 备份演出配置、图集与用户数据到 backups/（默认不含 API Key 密文）
+```
+
+完整操作见 `pwsh ./manage.ps1 help`（install / make / open / logs / clean 等）。
+
 编辑器通过工程文件（`.dbproj.json`）保存与打开编辑内容，导出文件对应桌面端配置目录 `apps/desktop/config/`（候选池、台词模板、调参）与图集目录 `apps/desktop/src/renderer/phaser/assets/atlases/`；打包后编辑器配置位于应用资源目录 `resources/config/`。
 
 ## 目录结构
@@ -90,6 +104,7 @@ sylvie-deskbuddy/
 │   ├── packages/              types、core、agent-host、llm、memory、parser、speech、storage、phaser、react 与共享配置
 │   └── plugins/               file-search、document-summary、note、todo、pet-expression、memory
 ├── docs/                      功能清单、技术规范、MVP 任务拆分、编辑器设计、截图与赞助二维码
+├── manage.ps1                 本地开发、构建、测试与备份运维脚本（PowerShell 7+）
 ├── LICENSE
 ├── README.md
 └── CLAUDE.md
