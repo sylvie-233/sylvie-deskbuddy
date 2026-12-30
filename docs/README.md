@@ -37,7 +37,7 @@ Sylvie DeskBuddy 是一个以**角色交互与动画演出为核心差异化**�
 
 ### 3.2 技术栈与目录结构规范（`技术栈与目录结构规范-v1.md`）
 
-- 技术选型：Electron + Electron Forge + Vite + React 19 + Phaser 4 + TypeScript strict + pnpm workspace + Turborepo；
+- 技术选型：Electron + Electron Forge + Vite + React 19 + Phaser 4 + TypeScript strict + pnpm workspace + Turborepo + Next.js（配套编辑器）；
 - 主进程 / Preload / 渲染进程 / Harness / 插件层职责边界；
 - 插件契约、统一结果结构、隔离要求；
 - 关键类型契约、内置插件工具入参/出参、默认阈值、错误码基线、IPC 通道清单、存储模型；
