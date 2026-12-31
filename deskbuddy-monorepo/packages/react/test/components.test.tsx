@@ -24,6 +24,7 @@ import {
   GenericResultCard,
   HideIcon,
   isBubbleAutoExpirable,
+  resolveBubbleDisplayText,
   MemoryCard,
   MicIcon,
   MicOffIcon,
@@ -234,6 +235,62 @@ describe('BubbleLayer', () => {
     expect(isBubbleAutoExpirable(bubble('a', { pinned: true }))).toBe(false);
     expect(isBubbleAutoExpirable(bubble('a', { streaming: true }))).toBe(false);
     expect(isBubbleAutoExpirable(bubble('a', { streaming: false, pinned: false }))).toBe(true);
+  });
+
+  it('跟随语音逐字显示：只渲染已显示字符，并保持光标与不自动过期', () => {
+    const revealing = bubble('a', { text: '你好世界', revealing: true, revealChars: 2 });
+    expect(resolveBubbleDisplayText(revealing)).toBe('你好');
+    const html = renderToStaticMarkup(<BubbleLayer bubbles={[revealing]} />);
+    expect(html).toContain('db-bubble--revealing');
+    expect(html).toContain('data-revealing="true"');
+    expect(html).toContain('你好');
+    expect(html).not.toContain('你好世界');
+    expect(html).toContain('db-bubble__cursor');
+    expect(isBubbleAutoExpirable(revealing)).toBe(false);
+    expect(isBubbleAutoExpirable(bubble('a', { revealing: false, revealChars: 0 }))).toBe(true);
+  });
+
+  it('逐字显示的字符数会被裁剪；完成后按完整文本展示', () => {
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '完整台词', revealing: true, revealChars: 99 })),
+    ).toBe('完整台词');
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '完整台词', revealing: true, revealChars: -5 })),
+    ).toBe('');
+    expect(
+      resolveBubbleDisplayText(
+        bubble('a', { text: '完整台词', revealing: true, revealChars: Number.NaN }),
+      ),
+    ).toBe('');
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '完整台词', revealing: false, revealChars: 1 })),
+    ).toBe('完整台词');
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '完整台词', revealChars: 1 })),
+    ).toBe('完整台词');
+    // 不切开 emoji 等代理对
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '好的呀😊', revealing: true, revealChars: 4 })),
+    ).toBe('好的呀');
+    expect(
+      resolveBubbleDisplayText(bubble('a', { text: '好的呀😊', revealing: true, revealChars: 5 })),
+    ).toBe('好的呀😊');
+
+    const waiting = renderToStaticMarkup(
+      <BubbleLayer bubbles={[bubble('a', { text: '完整台词', revealing: true, revealChars: 0 })]} />,
+    );
+    expect(waiting).toContain('data-revealing="true"');
+    expect(waiting).toContain('…');
+    expect(waiting).not.toContain('完整台词');
+
+    const done = renderToStaticMarkup(
+      <BubbleLayer
+        bubbles={[bubble('a', { text: '完整台词', revealing: false, revealChars: 1 })]}
+      />,
+    );
+    expect(done).toContain('完整台词');
+    expect(done).not.toContain('db-bubble--revealing');
+    expect(done).not.toContain('db-bubble__cursor');
   });
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import type { UIEvent } from 'react';
 import type { BubbleKind, BubbleMessage } from '@deskbuddy/types';
 import { ChatIcon, CheckIcon, CloseIcon, SettingsIcon, SparkleIcon } from './icons';
 
@@ -58,10 +59,31 @@ function normalizeKind(kind: BubbleKind): BubbleKind {
 
 /**
  * 气泡是否参与自动过期计时：
- * 流式输出中（等待完成）或正在语音播报（pinned）的气泡保持显示，不计时消失。
+ * 流式输出中（等待完成）、正在语音播报（pinned）或跟随语音逐字显示（revealing）的气泡
+ * 保持显示，不计时消失。
  */
 export function isBubbleAutoExpirable(bubble: BubbleMessage): boolean {
-  return bubble.streaming !== true && bubble.pinned !== true;
+  return bubble.streaming !== true && bubble.pinned !== true && bubble.revealing !== true;
+}
+
+/**
+ * 计算气泡当前应展示的文本：逐字显示（revealing）时只取前 revealChars 个字符，
+ * 否则展示完整文本。
+ */
+export function resolveBubbleDisplayText(bubble: BubbleMessage): string {
+  const text = typeof bubble.text === 'string' ? bubble.text : String(bubble.text ?? '');
+  if (bubble.revealing !== true) return text;
+  const raw = bubble.revealChars;
+  let limit =
+    typeof raw === 'number' && Number.isFinite(raw)
+      ? Math.max(0, Math.min(text.length, Math.floor(raw)))
+      : 0;
+  // 避免在代理对中间截断 emoji 等增补字符，否则会短暂显示替换符
+  if (limit > 0 && limit < text.length) {
+    const lastCode = text.charCodeAt(limit - 1);
+    if (lastCode >= 0xd800 && lastCode <= 0xdbff) limit -= 1;
+  }
+  return text.slice(0, limit);
 }
 
 function resolveDuration(durationMs: number | undefined): number {
@@ -94,16 +116,36 @@ function BubbleIcon({ kind }: { kind: BubbleKind }) {
 function BubbleItem({ bubble }: { bubble: BubbleMessage }) {
   const kind = normalizeKind(bubble.kind);
   const streaming = bubble.streaming === true;
-  const text = typeof bubble.text === 'string' ? bubble.text : String(bubble.text ?? '');
+  const revealing = bubble.revealing === true;
+  const text = resolveBubbleDisplayText(bubble);
+  const textRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+
+  // 文本增长（流式输出或跟随语音逐字显示）时跟随到底部；用户主动上翻后暂停跟随，
+  // 滚回底部附近后恢复，避免长文本播放中途无法回看前文。
+  useEffect(() => {
+    const node = textRef.current;
+    if (!node) return;
+    if (stickToBottomRef.current) node.scrollTop = node.scrollHeight;
+  }, [text, streaming, revealing]);
+
+  const handleTextScroll = (event: UIEvent<HTMLDivElement>) => {
+    const node = event.currentTarget;
+    const remaining = node.scrollHeight - node.scrollTop - node.clientHeight;
+    stickToBottomRef.current = remaining <= 16;
+  };
+
   return (
     <div
       className={cx(
         'db-bubble',
         `db-bubble--${kind}`,
         streaming && 'db-bubble--streaming',
+        revealing && 'db-bubble--revealing',
       )}
       data-kind={kind}
       data-bubble-id={bubble.id}
+      data-revealing={revealing ? 'true' : undefined}
       role={kind === 'error' ? 'alert' : undefined}
     >
       <div className="db-bubble__head">
@@ -112,9 +154,9 @@ function BubbleItem({ bubble }: { bubble: BubbleMessage }) {
           <span>{bubbleLabel(kind)}</span>
         </span>
       </div>
-      <div className="db-bubble__text">
+      <div className="db-bubble__text" ref={textRef} onScroll={handleTextScroll}>
         {text.length > 0 ? text : streaming ? '正在思考…' : '…'}
-        {streaming ? <span className="db-bubble__cursor" aria-hidden="true" /> : null}
+        {streaming || revealing ? <span className="db-bubble__cursor" aria-hidden="true" /> : null}
       </div>
     </div>
   );

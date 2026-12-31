@@ -176,21 +176,24 @@
 .db-summary-card__body,
 .db-memory-card__json,
 .db-generic-card__json,
-.db-dialog__body {
+.db-dialog__body,
+.db-bubble__text {
   scrollbar-width: thin;
   scrollbar-color: var(--db-color-border-strong) transparent;
 }
 
 .db-chat__messages::-webkit-scrollbar,
 .db-settings__content::-webkit-scrollbar,
-.db-summary-card__body::-webkit-scrollbar {
+.db-summary-card__body::-webkit-scrollbar,
+.db-bubble__text::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 .db-chat__messages::-webkit-scrollbar-thumb,
 .db-settings__content::-webkit-scrollbar-thumb,
-.db-summary-card__body::-webkit-scrollbar-thumb {
+.db-summary-card__body::-webkit-scrollbar-thumb,
+.db-bubble__text::-webkit-scrollbar-thumb {
   background: var(--db-color-border-strong);
   border-radius: var(--db-radius-pill);
 }
@@ -850,6 +853,7 @@
 .db-bubble__text {
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .db-bubble__cursor {

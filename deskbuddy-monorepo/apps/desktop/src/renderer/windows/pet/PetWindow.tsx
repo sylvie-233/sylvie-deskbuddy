@@ -18,6 +18,7 @@ import {
 } from '@deskbuddy/phaser';
 import type { PetGameHandle, PerformanceRuntimeOptions } from '@deskbuddy/phaser';
 import { SpeechController } from '@deskbuddy/speech';
+import type { SpeechSpeakOptions } from '@deskbuddy/speech';
 import type {
   AgentStreamEvent,
   AppSettingsWithoutSecrets,
@@ -34,6 +35,14 @@ import type {
   SettingsSnapshot,
 } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
+import {
+  REVEAL_TICK_MS,
+  capBubbleRevealTarget,
+  createBubbleRevealPacer,
+  recordBubbleRevealBoundary,
+  resolveBubbleRevealTarget,
+} from '../../lib/bubbleReveal';
+import type { BubbleRevealPacer } from '../../lib/bubbleReveal';
 import { messageFromError } from '../../lib/errors';
 import {
   applyPerformancePayload,
@@ -77,6 +86,17 @@ const AMBIENT_RETRY_MIN_MS = 15000;
 const AMBIENT_RETRY_MAX_MS = 25000;
 const AMBIENT_RECENT_LIMIT = 8;
 const CLICK_RECENT_LIMIT = 6;
+/** 开启语音朗读聊天回复时，宠物气泡在回复生成期间的占位文案 */
+const THINKING_BUBBLE_TEXT = '正在思考…';
+
+interface BubbleRevealSession extends BubbleRevealPacer {
+  bubbleId: string;
+  revealed: number;
+  startedAt: number | null;
+  timer: ReturnType<typeof setInterval> | null;
+  finalized: boolean;
+}
+
 /** perform 事件与紧随其后的 phase 携带同一动作时，避免重复播放的时间窗口 */
 const PERFORM_DEDUPE_MS = 900;
 
@@ -439,6 +459,10 @@ export function PetWindow() {
     let busy = false;
     let replyBubbleId: string | null = null;
     let replyText = '';
+    /** 回复气泡是否延迟到 done 后再跟随语音逐字显示（期间只展示思考占位） */
+    let replyDeferred = false;
+    let commandLinePending = false;
+    let activeReveal: BubbleRevealSession | null = null;
     let suppressScriptLineUntil = 0;
     let lastUserActivityAt = Date.now();
     let performAt = 0;
@@ -503,16 +527,139 @@ export function PetWindow() {
 
     const isTtsEnabled = (): boolean => settingsRef.current?.speech?.ttsEnabled === true;
 
+    /**
+     * 开启 TTS 且允许朗读聊天回复时，宠物气泡先展示思考占位，等回复完成后跟随语音逐字显示；
+     * 聊天窗仍实时流式展示文本。未开启朗读时保持原有流式显示。
+     */
+    const shouldDeferReplyForSpeech = (): boolean =>
+      isTtsEnabled() && settingsRef.current?.speech?.speakChatReplies !== false;
+
     /** 播报结束后气泡继续停留的时长：足够读完，又不会长期占屏 */
     const speechLingerMs = (text: string): number =>
       Math.min(4500, Math.max(2000, 1400 + text.trim().length * 28));
 
+    // ── 气泡逐字显示（跟随语音播放进度）──────────────────────────────────
+    const findBubbleTextLength = (id: string): number => {
+      try {
+        const bubble = useBubbleStore.getState().bubbles.find((item) => item.id === id);
+        return bubble && typeof bubble.text === 'string' ? bubble.text.length : 0;
+      } catch {
+        return 0;
+      }
+    };
+
+    const stopRevealTimer = (session: BubbleRevealSession): void => {
+      if (session.timer !== null) {
+        clearInterval(session.timer);
+        session.timer = null;
+      }
+    };
+
+    const applyRevealChars = (session: BubbleRevealSession, next: number): void => {
+      if (session.finalized || disposed) return;
+      const clamped = Math.max(0, Math.min(session.displayLength, Math.floor(next)));
+      if (clamped <= session.revealed) return;
+      session.revealed = clamped;
+      try {
+        updateBubble(session.bubbleId, { revealChars: clamped });
+      } catch {
+        // 忽略气泡更新异常
+      }
+    };
+
+    const finalizeReveal = (session: BubbleRevealSession | null): void => {
+      if (!session || session.finalized) return;
+      session.finalized = true;
+      stopRevealTimer(session);
+      if (activeReveal === session) activeReveal = null;
+      if (disposed) return;
+      try {
+        updateBubble(session.bubbleId, {
+          revealing: false,
+          revealChars: session.displayLength,
+        });
+      } catch {
+        // 忽略气泡更新异常
+      }
+    };
+
+    /**
+     * 真实语音边界到达：按相邻边界的实测节奏校准每字时长，并把进度推进到真实位置。
+     * 若估算定时器此前略微领先，不回收已显示文本，但后续节奏会被拉回真实进度并等待其追上。
+     */
+    const handleRevealBoundary = (session: BubbleRevealSession, spokenChars: number): void => {
+      if (session.finalized || disposed) return;
+      const mapped = recordBubbleRevealBoundary(session, spokenChars, Date.now());
+      applyRevealChars(session, mapped);
+      if (session.revealed >= session.displayLength - 1) stopRevealTimer(session);
+    };
+
+    /**
+     * 开始计时推进：每 50ms 刷新一次。
+     * 未收到真实边界前按估算总时长推进；收到真实边界后改为从最近真实进度出发，
+     * 按实测每字时长平滑插值，真实进度落后时暂停推进等待追上，避免气泡大幅领先语音。
+     */
+    const startRevealTicking = (session: BubbleRevealSession): void => {
+      if (session.finalized || session.startedAt !== null || disposed) return;
+      session.startedAt = Date.now();
+      applyRevealChars(session, 1);
+      if (session.revealed >= session.displayLength) return;
+      const timer = setInterval(() => {
+        if (session.finalized || disposed || session.startedAt === null) {
+          stopRevealTimer(session);
+          return;
+        }
+        const target = resolveBubbleRevealTarget(session, Date.now(), session.startedAt);
+        const capped = capBubbleRevealTarget(target, session.displayLength);
+        applyRevealChars(session, capped);
+        if (capped >= session.displayLength - 1) stopRevealTimer(session);
+      }, REVEAL_TICK_MS);
+      session.timer = timer;
+    };
+
+    const startRevealSession = (
+      bubbleId: string,
+      speechContent: string,
+    ): BubbleRevealSession | null => {
+      const displayLength = findBubbleTextLength(bubbleId);
+      if (displayLength === 0 || speechContent.length === 0) return null;
+      finalizeReveal(activeReveal);
+      const speechSettings = settingsRef.current?.speech;
+      // DeepSeek TTS 不支持语速参数，固定按 1 倍速估算；Web Speech 使用当前语速设置
+      const rate =
+        speechSettings?.ttsProvider === 'deepseek' ? 1 : (speechSettings?.rate ?? 1);
+      const pacer = createBubbleRevealPacer({ displayLength, speechContent, rate });
+      if (!pacer) return null;
+      const session: BubbleRevealSession = {
+        ...pacer,
+        bubbleId,
+        revealed: 0,
+        startedAt: null,
+        timer: null,
+        finalized: false,
+      };
+      activeReveal = session;
+      try {
+        updateBubble(bubbleId, { pinned: true, revealing: true, revealChars: 0 });
+      } catch {
+        // 忽略气泡更新异常
+      }
+      return session;
+    };
+
     /**
      * 台词/回复朗读：统一检查总开关与语音控制器，异常静默降级。
-     * 有关联气泡时，在播报期间将其置为 pinned（不自动过期），播完/失败/被抢占后再重新计时，
-     * 避免语音还没念完气泡就消失。
+     * 有关联气泡时：
+     * - 播报期间置为 pinned（不自动过期），播完/失败/被抢占后再重新计时；
+     * - progressive 为 true 时跟随语音逐字显示（开始播报前为等待态，start 后按进度推进，
+     *   结束/出错/被抢占时补全全文），已流式显示的聊天回复不重播动画。
      */
-    const speakSafely = (text: string, cleanForSpeech: boolean, bubbleId?: string): void => {
+    const speakSafely = (
+      text: string,
+      cleanForSpeech: boolean,
+      bubbleId?: string,
+      progressive = true,
+    ): void => {
       if (disposed || !isTtsEnabled()) return;
       const speech = speechRef.current;
       if (!speech) return;
@@ -521,9 +668,28 @@ export function PetWindow() {
 
       const targetId = bubbleId && bubbleId.length > 0 ? bubbleId : null;
       let released = false;
+      let session: BubbleRevealSession | null = null;
+      if (targetId) {
+        if (progressive) {
+          session = startRevealSession(targetId, content);
+        }
+        if (!session) {
+          try {
+            updateBubble(targetId, { pinned: true });
+          } catch {
+            // 忽略气泡更新异常
+          }
+        }
+      }
+
       const release = (): void => {
-        if (!targetId || released || disposed) return;
+        if (!targetId || released || disposed) {
+          finalizeReveal(session);
+          return;
+        }
         released = true;
+        finalizeReveal(session);
+        if (disposed) return;
         try {
           updateBubble(targetId, {
             pinned: false,
@@ -533,17 +699,31 @@ export function PetWindow() {
           // 忽略气泡更新异常
         }
       };
-      if (targetId) {
-        try {
-          updateBubble(targetId, { pinned: true });
-        } catch {
-          // 忽略气泡更新异常
-        }
-      }
+
+      const speakOptions: SpeechSpeakOptions | undefined = session
+        ? {
+            onStart: () => {
+              if (session) startRevealTicking(session);
+            },
+            onBoundary: (charIndex: number, charLength?: number) => {
+              if (!session || session.finalized || disposed) return;
+              const start = Number.isFinite(charIndex) ? Math.max(0, Math.floor(charIndex)) : 0;
+              const length =
+                typeof charLength === 'number' && Number.isFinite(charLength) && charLength > 0
+                  ? Math.floor(charLength)
+                  : 1;
+              handleRevealBoundary(session, start + length);
+            },
+            onEnd: () => finalizeReveal(session),
+            onError: () => finalizeReveal(session),
+          }
+        : undefined;
 
       try {
-        void speech
-          .speak(content)
+        const speakPromise = speakOptions
+          ? speech.speak(content, speakOptions)
+          : speech.speak(content);
+        void speakPromise
           .then((handle) => {
             if (!handle) {
               release();
@@ -559,13 +739,13 @@ export function PetWindow() {
 
     /** 角色平时的台词与短句播报 */
     const speakLine = (text: string, bubbleId?: string): void => {
-      speakSafely(text, false, bubbleId);
+      speakSafely(text, false, bubbleId, true);
     };
 
-    /** 聊天回复播报：遵守「朗读聊天回复」开关，并清洗 Markdown/代码块 */
-    const speakReply = (text: string, bubbleId?: string): void => {
+    /** 聊天回复播报：遵守「朗读聊天回复」开关，并清洗 Markdown/代码块；已流式显示的气泡不重播逐字动画 */
+    const speakReply = (text: string, bubbleId?: string, progressive = true): void => {
       if (settingsRef.current?.speech?.speakChatReplies === false) return;
-      speakSafely(text, true, bubbleId);
+      speakSafely(text, true, bubbleId, progressive);
     };
 
     /** 直接驱动表现层播放一次动作/特效（不经过导演编排） */
@@ -602,6 +782,7 @@ export function PetWindow() {
       }
       replyBubbleId = null;
       replyText = '';
+      replyDeferred = false;
     };
 
     const randomBetween = (min: number, max: number): number =>
@@ -998,6 +1179,9 @@ export function PetWindow() {
         }
         if (message.event !== undefined) input.event = message.event;
         if (message.streaming !== undefined) input.streaming = message.streaming;
+        if (message.pinned !== undefined) input.pinned = message.pinned;
+        if (message.revealing !== undefined) input.revealing = message.revealing;
+        if (message.revealChars !== undefined) input.revealChars = message.revealChars;
         pushBubble(input);
       };
 
@@ -1013,12 +1197,15 @@ export function PetWindow() {
         if (event.type === 'start') {
           busy = true;
           lastUserActivityAt = now;
+          commandLinePending = false;
           // 清理上一轮可能残留的流式气泡
           resetReplyState();
           return;
         }
         if (event.type === 'perform') {
           lastUserActivityAt = now;
+          // 表演短指令紧随其后的 chunk/done 属于同一条台词：等到 done 再气泡，便于跟随语音逐字显示
+          commandLinePending = true;
           suppressScriptLineUntil = now + PERFORM_DEDUPE_MS;
           performAt = now;
           const payload: PetPerformPayload = {
@@ -1075,11 +1262,19 @@ export function PetWindow() {
           if (typeof event.delta !== 'string' || event.delta.length === 0) return;
           lastUserActivityAt = now;
           replyText += event.delta;
+          // 表演短指令：暂不推送流式气泡，done 时一次性生成并跟随语音逐字显示
+          if (commandLinePending) return;
           if (replyBubbleId === null) {
             if (replyText.trim().length === 0) return;
-            const id = pushBubble({ text: replyText, kind: 'line', streaming: true });
+            replyDeferred = shouldDeferReplyForSpeech();
+            const id = pushBubble({
+              // 延迟逐字显示时先展示思考占位，done 时复用该气泡并跟随语音逐字显示
+              text: replyDeferred ? THINKING_BUBBLE_TEXT : replyText,
+              kind: 'line',
+              streaming: true,
+            });
             if (id) replyBubbleId = id;
-          } else {
+          } else if (!replyDeferred) {
             try {
               updateBubble(replyBubbleId, { text: replyText });
             } catch {
@@ -1100,13 +1295,19 @@ export function PetWindow() {
         if (event.type === 'done') {
           busy = false;
           lastUserActivityAt = now;
+          commandLinePending = false;
           const content =
             typeof event.message?.content === 'string' && event.message.content.trim().length > 0
               ? event.message.content.trim()
               : '…';
           const duration = durationForText(content);
           let replyTargetId = '';
+          let streamedReply = false;
+          const deferredReply = replyDeferred;
           if (replyBubbleId) {
+            // 延迟显示时气泡此前只是思考占位，需要跟随语音从头逐字显示；
+            // 未延迟时文本已流式显示过，不再倒回重播动画
+            streamedReply = !deferredReply;
             replyTargetId = replyBubbleId;
             try {
               updateBubble(replyBubbleId, {
@@ -1120,15 +1321,18 @@ export function PetWindow() {
             replyBubbleId = null;
             replyText = '';
           } else {
+            replyText = '';
             replyTargetId = emitBubble(content, 'line', duration);
           }
+          replyDeferred = false;
           suppressScriptLineUntil = now + REPLY_LINE_SUPPRESS_MS;
-          speakReply(content, replyTargetId || undefined);
+          speakReply(content, replyTargetId || undefined, !streamedReply);
           return;
         }
         if (event.type === 'cancelled') {
           busy = false;
           lastUserActivityAt = now;
+          commandLinePending = false;
           resetReplyState();
           return;
         }
@@ -1156,6 +1360,7 @@ export function PetWindow() {
         if (event.type === 'error') {
           busy = false;
           lastUserActivityAt = now;
+          commandLinePending = false;
           resetReplyState();
           const code = event.error?.code ?? 'INTERNAL_ERROR';
           const message = event.error?.message || '发生未知错误';
@@ -1314,6 +1519,11 @@ export function PetWindow() {
       }
       clearScriptTimer();
       clearAmbientTimer();
+      if (activeReveal) {
+        activeReveal.finalized = true;
+        stopRevealTimer(activeReveal);
+        activeReveal = null;
+      }
       if (tickTimer !== null) {
         clearInterval(tickTimer);
         tickTimer = null;

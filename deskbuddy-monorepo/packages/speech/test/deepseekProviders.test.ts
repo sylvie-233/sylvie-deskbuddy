@@ -99,6 +99,84 @@ describe('DeepSeekTtsProvider', () => {
     expect(state.revoked).toBe(1);
   });
 
+  it('播放进度 timeupdate 映射为 boundary 事件，停止后移除监听', async () => {
+    const listeners = new Set<(event: Event) => void>();
+    let currentTime = 0;
+    let duration = 10;
+    const playControl: { resolve: (() => void) | null } = { resolve: null };
+    const audio: DeepSeekTtsAudioElement = {
+      volume: 1,
+      get currentTime() {
+        return currentTime;
+      },
+      get duration() {
+        return duration;
+      },
+      onended: null,
+      onerror: null,
+      play: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            playControl.resolve = resolve;
+          }),
+      ),
+      pause: vi.fn(),
+      addEventListener: vi.fn((_type: string, listener: (event: Event) => void) => {
+        listeners.add(listener);
+      }),
+      removeEventListener: vi.fn((_type: string, listener: (event: Event) => void) => {
+        listeners.delete(listener);
+      }),
+    };
+    const binding: DeepSeekTtsAudioBinding = { audio, revoke: vi.fn() };
+    const provider = new DeepSeekTtsProvider({
+      synthesize: async () => ({ audio: WAV }),
+      createAudio: () => binding,
+    });
+    const events: TtsPlaybackEvent[] = [];
+    const handle = await provider.speak('  一二三四五六七八九十', {}, (event) =>
+      events.push(event),
+    );
+    expect(audio.addEventListener).toHaveBeenCalledWith('timeupdate', expect.any(Function));
+    expect(events).toEqual([]);
+
+    const fireTimeUpdate = () => {
+      for (const listener of [...listeners]) listener({} as Event);
+    };
+    // 尚未开始播放时不触发进度事件
+    currentTime = 5;
+    fireTimeUpdate();
+    expect(events).toEqual([]);
+
+    playControl.resolve?.();
+    await Promise.resolve();
+    expect(events).toEqual([{ type: 'start' }]);
+    currentTime = 5;
+    fireTimeUpdate();
+    expect(events).toEqual([
+      { type: 'start' },
+      { type: 'boundary', charIndex: 7, charLength: 1 },
+    ]);
+
+    currentTime = 20;
+    fireTimeUpdate();
+    expect(events.at(-1)).toEqual({ type: 'boundary', charIndex: 11, charLength: 1 });
+
+    // 非法时长/位置不触发
+    duration = Number.NaN;
+    fireTimeUpdate();
+    duration = 10;
+    currentTime = Number.NEGATIVE_INFINITY;
+    fireTimeUpdate();
+    expect(events).toHaveLength(3);
+
+    handle.stop();
+    expect(audio.removeEventListener).toHaveBeenCalledWith('timeupdate', expect.any(Function));
+    currentTime = 7;
+    fireTimeUpdate();
+    expect(events.at(-1)).toEqual({ type: 'end' });
+  });
+
   it('空文本返回已结束句柄且不发起合成', async () => {
     const { factory } = makeAudio();
     const synthesize = vi.fn(async () => ({ audio: WAV }));

@@ -88,3 +88,99 @@ export function bubbleDurationForText(text: string, options: BubbleDurationOptio
   const raw = baseMs + Math.max(0, length - 6) * perCharMs;
   return Math.round(Math.min(maxMs, Math.max(minMs, raw)));
 }
+
+export interface SpeechDurationOptions {
+  /** 播报语速倍率（Web Speech rate），默认 1 */
+  rate?: number;
+  /** 每个有效字符的基准时长（毫秒），默认 210 */
+  perCharMs?: number;
+  /** 逗号/顿号等短停顿（毫秒），默认 120 */
+  commaPauseMs?: number;
+  /** 句号/问号等长停顿（毫秒），默认 260 */
+  sentencePauseMs?: number;
+  /** 最短估算时长（毫秒），默认 700 */
+  minMs?: number;
+  /** 最长估算时长（毫秒），默认 60000 */
+  maxMs?: number;
+}
+
+function clampFinite(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * 估算一段朗读文本的语音时长（毫秒），用于提供方没有边界事件时驱动气泡逐字显示。
+ * 仅凭文本与语速估算，真实时长以提供方 start/end 为准。
+ */
+export function estimateSpeechDurationMs(
+  text: string,
+  options: SpeechDurationOptions = {},
+): number {
+  if (typeof text !== 'string' || text.trim().length === 0) return 0;
+  // 语速必须为正数；非法/非正数回退 1 倍速，避免估算时长被放大到无意义
+  const rate =
+    typeof options.rate === 'number' && Number.isFinite(options.rate) && options.rate > 0
+      ? clampFinite(options.rate, 1, 0.1, 10)
+      : 1;
+  const perCharMs = clampFinite(options.perCharMs, 210, 1, 10000);
+  const commaPauseMs = clampFinite(options.commaPauseMs, 120, 0, 10000);
+  const sentencePauseMs = clampFinite(options.sentencePauseMs, 260, 0, 10000);
+  const minMs = clampFinite(options.minMs, 700, 0, 600000);
+  const maxMs = clampFinite(options.maxMs, 60000, minMs, 600000);
+
+  let duration = 0;
+  for (const char of text.trim()) {
+    if (/\s/.test(char)) {
+      duration += Math.max(20, perCharMs * 0.2);
+    } else if (/[，、,;；:：]/.test(char)) {
+      duration += commaPauseMs;
+    } else if (/[。！？!?.\n]/.test(char)) {
+      duration += sentencePauseMs;
+    } else {
+      duration += perCharMs;
+    }
+  }
+  duration /= rate;
+  return Math.round(Math.min(maxMs, Math.max(minMs, duration)));
+}
+
+/**
+ * 将 0~1 的播报进度换算为气泡应显示的字符数（向上取整，保证开始时尽快出现首字）。
+ * 非法进度按 0 处理；显示总字数非法时返回 0。
+ */
+export function mapSpeechProgressToRevealChars(progress: number, totalChars: number): number {
+  const total =
+    typeof totalChars === 'number' && Number.isFinite(totalChars)
+      ? Math.max(0, Math.floor(totalChars))
+      : 0;
+  if (total === 0) return 0;
+  if (typeof progress !== 'number' || !Number.isFinite(progress) || progress <= 0) return 0;
+  if (progress >= 1) return total;
+  return Math.min(total, Math.max(0, Math.ceil(progress * total)));
+}
+
+/**
+ * 将朗读内容中的已读字符数按比例映射到气泡展示文本的显示字符数。
+ * 用于朗读文本经 stripTextForSpeech 清洗、与展示文本长度不一致的场景。
+ */
+export function mapSpokenToRevealChars(
+  spokenChars: number,
+  spokenLength: number,
+  displayLength: number,
+): number {
+  const spokenTotal =
+    typeof spokenLength === 'number' && Number.isFinite(spokenLength)
+      ? Math.max(0, Math.floor(spokenLength))
+      : 0;
+  const displayTotal =
+    typeof displayLength === 'number' && Number.isFinite(displayLength)
+      ? Math.max(0, Math.floor(displayLength))
+      : 0;
+  if (spokenTotal === 0 || displayTotal === 0) return 0;
+  const spoken =
+    typeof spokenChars === 'number' && Number.isFinite(spokenChars)
+      ? Math.max(0, spokenChars)
+      : 0;
+  return mapSpeechProgressToRevealChars(spoken / spokenTotal, displayTotal);
+}

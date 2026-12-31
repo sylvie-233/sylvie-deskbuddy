@@ -31,10 +31,18 @@ export interface DeepSeekSynthesizeOutput {
 export interface DeepSeekTtsAudioElement {
   volume: number;
   src?: string;
+  /** 当前播放位置（秒），可选；用于按播放进度推进气泡逐字显示 */
+  currentTime?: number;
+  /** 音频总时长（秒），可选；用于按播放进度推进气泡逐字显示 */
+  duration?: number;
   onended: ((event: Event) => void) | null;
   onerror: ((event: Event | string) => void) | null;
   play(): Promise<void> | void;
   pause(): void;
+  /** 可选：订阅播放进度事件（timeupdate），缺失时退化为按估算时长推进 */
+  addEventListener?: (type: string, listener: (event: Event) => void) => void;
+  /** 可选：取消订阅播放进度事件 */
+  removeEventListener?: (type: string, listener: (event: Event) => void) => void;
 }
 
 export interface DeepSeekTtsAudioBinding {
@@ -128,6 +136,8 @@ interface PlaybackCallbacks {
   readonly onStart?: (() => void) | undefined;
   readonly onEnd?: (() => void) | undefined;
   readonly onError?: ((message: string) => void) | undefined;
+  /** 播放进度 0~1（由 timeupdate 的 currentTime/duration 换算） */
+  readonly onProgress?: ((ratio: number) => void) | undefined;
   readonly onSettled: (playback: DeepSeekTtsPlayback) => void;
 }
 
@@ -143,6 +153,14 @@ export class DeepSeekTtsPlayback implements TtsPlaybackHandle {
   private pausedState = false;
   private readonly binding: DeepSeekTtsAudioBinding;
   private readonly callbacks: PlaybackCallbacks;
+  private readonly handleTimeUpdate = (): void => {
+    if (this.settled || !this.started) return;
+    const { currentTime, duration } = this.binding.audio;
+    if (typeof currentTime !== 'number' || typeof duration !== 'number') return;
+    if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || duration <= 0) return;
+    const ratio = Math.min(1, Math.max(0, currentTime / duration));
+    safeCall(this.callbacks.onProgress, ratio);
+  };
 
   constructor(binding: DeepSeekTtsAudioBinding, callbacks: PlaybackCallbacks) {
     this.binding = binding;
@@ -152,6 +170,13 @@ export class DeepSeekTtsPlayback implements TtsPlaybackHandle {
     });
     binding.audio.onended = () => this.finishAsEnd();
     binding.audio.onerror = () => this.settleWithError(playbackError());
+    if (typeof binding.audio.addEventListener === 'function') {
+      try {
+        binding.audio.addEventListener('timeupdate', this.handleTimeUpdate);
+      } catch {
+        // 忽略进度订阅失败，退化为按估算时长推进
+      }
+    }
   }
 
   get playing(): boolean {
@@ -168,6 +193,13 @@ export class DeepSeekTtsPlayback implements TtsPlaybackHandle {
     this.pausedState = false;
     this.binding.audio.onended = null;
     this.binding.audio.onerror = null;
+    if (typeof this.binding.audio.removeEventListener === 'function') {
+      try {
+        this.binding.audio.removeEventListener('timeupdate', this.handleTimeUpdate);
+      } catch {
+        // 忽略进度取消订阅失败
+      }
+    }
     try {
       this.binding.audio.pause();
     } catch {
@@ -348,11 +380,20 @@ export class DeepSeekTtsProvider implements TtsProvider {
       return createInertPlaybackHandle();
     }
 
+    const charCount = text.trim().length;
+    // 合成使用 trim 后的文本，但 boundary 的 charIndex 需与原 text 下标对齐
+    const leadingOffset = text.length - text.trimStart().length;
     const playback = new DeepSeekTtsPlayback(binding, {
       onEvent,
       onStart: options.onStart,
       onEnd: options.onEnd,
       onError: options.onError,
+      onProgress: (ratio) => {
+        if (charCount <= 0 || !onEvent) return;
+        const charIndex =
+          leadingOffset + Math.min(charCount - 1, Math.max(0, Math.floor(ratio * charCount)));
+        safeCall(onEvent, { type: 'boundary', charIndex, charLength: 1 });
+      },
       onSettled: (settled) => {
         if (this.current === settled) this.current = null;
       },

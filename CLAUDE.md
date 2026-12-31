@@ -89,7 +89,7 @@ pnpm format              # prettier --write
 - `performanceDirector.ts`：演出段落导演（阶段节拍、优先级抢占/中断、台词延迟、收尾回落）；
 - `commandIntent.ts`：`detectPerformanceCommand` 识别表演短指令（跳舞/唱歌/转圈/比心/挥手/拍手/跳一下/庆祝/睡觉/伸懒腰/鞠躬/点头/思考/害羞/生气/哭/吃东西/敬礼/打喷嚏/摆造型/翻跟头/指向/眨眼等 23 类动作与通用「表演/露一手」，含任务关键词与否定词排除，返回动作/情绪/特效/台词）；
 - `ambient.ts`：待机主动演出与点击回应素材池（`pickAmbientPerformance` 按心情/关系阶段/时段/最近去重加权抽取 40 条待机演出；`pickClickResponse` 按关系阶段抽取 17 条点击回应，部分附带动作）；
-- `speechText.ts`：`stripTextForSpeech`（清洗 Markdown/代码块/链接并按句截断，用于聊天回复朗读）与 `bubbleDurationForText`（按文本长度估算气泡展示时长）；
+- `speechText.ts`：`stripTextForSpeech`（清洗 Markdown/代码块/链接并按句截断，用于聊天回复朗读）、`bubbleDurationForText`（按文本长度估算气泡展示时长）与朗读进度工具 `estimateSpeechDurationMs`（按文本、标点停顿与语速估算播报时长）、`mapSpeechProgressToRevealChars` / `mapSpokenToRevealChars`（将播报进度/已读字符数映射为气泡显示字符数）；
 - `configValidation.ts` / `schemaValidator.ts`：演出配置（候选池/台词模板/调参/图集）校验与归一化、`loadPerformanceConfig`、`mergePerformanceTuning`；
 - `settings.ts`：`createDefaultAppSettings`、`normalizeAppSettings`、`cloneAppSettings`、`toPublicSettings`（剥离 `apiKey`）；主进程 `Services` 内另有 `normalizeWithApiKey` 合并加密存储的密钥；
 - `authorizedDirs.ts` / `pathGuard.ts` / `fileFilters.ts`：授权目录去重与包含裁剪（保留 AppData 等隐藏/系统路径特例根）、授权目录白名单、真实路径与隐藏/系统路径校验、文件名过滤；
@@ -122,7 +122,7 @@ pnpm format              # prettier --write
 - `AsrProvider` / `TtsProvider` 契约与 `SpeechController`（生命周期、状态机、错误映射）；
 - `BrowserSpeechRecognitionAsrProvider`（Web Speech `SpeechRecognition` / `webkitSpeechRecognition`）、`WebSpeechTts`（`speechSynthesis`）、`MockAsrProvider` / `MockTtsProvider`（测试与无麦克风降级）；
 - `deepseek.ts`：DeepSeek 语音接口客户端——`synthesizeDeepSeekSpeech`（`POST /v1/tools/tts`，`voice_id` `stella`/`tide`、`format: 'wav'`、`filter_markdown`，≤10000 字符/≤64 KiB，校验 WAV 头）与 `transcribeDeepSeekSpeech`（`POST /v1/tools/asr`，multipart `file`，≤8 MiB，返回 `{ text, duration_ms, request_id }`）；`buildDeepSeekToolsUrl` 兼容 `https://api.deepseek.com` 与带 `/v1`、`/tools` 后缀的地址；HTTP/超时/网络错误按统一 `AppError` 分类；
-- `deepseekTts.ts` / `deepseekAsr.ts`：`DeepSeekTtsProvider`（经注入的 `synthesize` 合成 WAV，`URL.createObjectURL` + `HTMLAudioElement` 播放、本地音量、取消/过期令牌保护）与 `DeepSeekAsrProvider`（经注入的 `recorder` 录音、`transcribe` 整段转写、取消会话号丢弃过期结果，`mapRecorderError` 映射麦克风权限/占用/中断错误）；默认语音提供方仍为 `web-speech`，`asrProvider` 可为 `web-speech` / `deepseek` / `mock`，`ttsProvider` 可为 `web-speech` / `deepseek`；
+- `deepseekTts.ts` / `deepseekAsr.ts`：`DeepSeekTtsProvider`（经注入的 `synthesize` 合成 WAV，`URL.createObjectURL` + `HTMLAudioElement` 播放、本地音量、取消/过期令牌保护；订阅 `timeupdate` 将 `currentTime/duration` 换算为估算 `boundary` 事件驱动气泡逐字显示，停止时移除监听）与 `DeepSeekAsrProvider`（经注入的 `recorder` 录音、`transcribe` 整段转写、取消会话号丢弃过期结果，`mapRecorderError` 映射麦克风权限/占用/中断错误）；默认语音提供方仍为 `web-speech`，`asrProvider` 可为 `web-speech` / `deepseek` / `mock`，`ttsProvider` 可为 `web-speech` / `deepseek`；
 - 桌面端 `renderer/lib/speech.ts`：环境能力探测（`readSpeechAvailability().ui.deepseek`）、`SettingsAwareTtsProvider` / `SettingsAwareAsrProvider` 按当前设置路由到系统语音或 DeepSeek（经 preload `speech.synthesize` / `speech.transcribe`）；`renderer/lib/audioRecorder.ts` 的 `PcmWavRecorder` 用 Web Audio 采集麦克风、重采样到 16 kHz 单声道并编码 16 位 PCM WAV（单次最长 120 秒）。
 
 ### `packages/storage`
@@ -140,7 +140,7 @@ pnpm format              # prettier --write
 
 ### `packages/react`
 
-- 组件：`bubbles.tsx`（气泡；`isBubbleAutoExpirable` 判定自动过期，`streaming` 或 `pinned` 的气泡不自动消失，解除 `pinned` 后按 `durationMs` 重新计时）、`ChatPanel.tsx`（聊天面板：空内容未聚焦且未聆听时输入区收起为紧凑单行胶囊 `.db-chat__composer--compact`，聚焦/输入/聆听时展开；自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、Esc 清空或收起、发送后收起输入条、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
+- 组件：`bubbles.tsx`（气泡；`isBubbleAutoExpirable` 判定自动过期，`streaming`、`pinned` 或 `revealing` 的气泡不自动消失，解除 `pinned` 后按 `durationMs` 重新计时；`resolveBubbleDisplayText` 在 `revealing` 时只展示前 `revealChars` 个字符并显示打字光标，文本增长/流式/逐字时通过 ref 自动滚动到底部，`pinned`/`revealing` 字段来自 `BubbleMessage`）、`ChatPanel.tsx`（聊天面板：空内容未聚焦且未聆听时输入区收起为紧凑单行胶囊 `.db-chat__composer--compact`，聚焦/输入/聆听时展开；自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、Esc 清空或收起、发送后收起输入条、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
 - 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录（支持一键放开主进程枚举的可用盘符根/主目录，立即合并保存，隐藏与系统目录仍被拦截）、插件、记忆（仅偏好/事实可编辑，人格统一在「人格」页签维护并提供跳转）；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`mergeAuthorizedDirs`、`buildSaveSettingsRequest` 等纯函数；
 - 样式：`styles.css`（通用主题）。
 
@@ -168,10 +168,11 @@ pnpm format              # prettier --write
 - `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`getQuickAuthorizeDirs` 委托 `quickAuthorize.ts` 枚举一键放开授权候选；`saveMemory` 拒绝写入人格设定（分类、`allowPersonalityWrite` 与固定 ID）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
 - `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
-- `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，`handle.finished` 后解除并按 `speechLingerMs` 重新计时；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
+- `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读——开启 TTS 且 `speakChatReplies !== false` 时宠物气泡先显示「正在思考…」占位，回复完成后转为 `revealing` 跟随语音逐字显示，聊天窗仍实时流式展示，关闭朗读时保持流式显示；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作，性能短指令的 `perform` + `chunk` + `done` 合并为 done 后生成气泡；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，并在可逐字显示时启动 `BubbleRevealSession`：等待语音开始时显示「…」，`onStart` 后按估算时长每 50ms 推进，收到真实 `onBoundary`（Web Speech 真实边界 / DeepSeek `timeupdate` 估算边界）后改为从真实进度按实测每字时长平滑插值、真实进度落后时暂停等待追上，`onEnd`/`onError`/被抢占/`handle.finished` 时补全全文并解除 `pinned` 按 `speechLingerMs` 重新计时；气泡文本超出最大高度时内部滚动到底部（用户上翻后暂停跟随，回到底部附近恢复）；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
 - `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/唱首歌/转个圈/比个心/挥挥手/拍拍手/害羞一下/摆个pose/伸个懒腰/夸夸我；语音交互：点击麦克风录音后回填输入框；窗口内长按 Alt 240ms 开始说话、松开发送（期间按其他键/失焦/Esc 取消，输入法组词时不触发）；订阅 `pet.onVoiceHotkey` 响应全局快捷键或宠物窗麦克风（点击开始、再按结束，自动发送；流式生成中或加载中则回填输入框并 toast）；Web Speech 静音自然结束后同样按模式自动发送；`deliverRef`/`startVoiceRef`/`stopVoiceRef`/`cancelVoiceRef` 保持事件回调读取最新状态）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
 - `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗；
 - `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
+- `src/renderer/lib/bubbleReveal.ts`：气泡逐字显示进度纯逻辑（`createBubbleRevealPacer`、`resolveBubbleRevealTarget`、`recordBubbleRevealBoundary`、`capBubbleRevealTarget`）：未收到真实边界按估算时长推进，收到后按真实进度与实测每字时长校准插值；
 - `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
 
 ### `apps/editor`
@@ -221,14 +222,14 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 88 个测试文件 / **1467 项** Vitest 测试：
-  - `packages/core`：302（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录等）；
-  - `apps/editor`（`@deskbuddy/editor`）：342（编辑器模型/校验/导出、演出模拟与 core 口径一致性、模型自定义动作、导出辅助等）；
-  - `packages/react`：82（气泡自动过期与 pinned、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
-  - `packages/phaser`：104（PetController 直接表演与空回落保护、表现运行时、图集 idle 与新动作占位键与场景工具、程序化动作冒烟、说话口型、Mesh2D 角色模型运行时与回退/调试快照）；
-  - `packages/agent-host`：98（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、模型动作目录提示词、ConfirmManager、trace、schema）；
-  - `plugins/*`：165（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
-  - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；`apps/desktop`：25（角色模型加载/缓存与示例模型包校验）；
+- 全仓 113 个测试文件 / **1784 项** Vitest 测试：
+  - `packages/core`：355（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本与逐字进度映射工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录等）；
+  - `apps/editor`（`@deskbuddy/editor`）：583（编辑器模型/校验/导出、演出模拟与 core 口径一致性、模型自定义动作、导出辅助等）；
+  - `packages/react`：85（气泡自动过期与 pinned、逐字显示文本/光标/emoji 边界/不自动过期与自动滚动、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
+  - `packages/phaser`：107（PetController 直接表演与空回落保护、表现运行时、图集 idle 与新动作占位键与场景工具、程序化动作冒烟、说话口型、Mesh2D 角色模型运行时与回退/调试快照）；
+  - `packages/agent-host`：99（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、模型动作目录提示词、ConfirmManager、trace、schema）；
+  - `plugins/*`：167（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
+  - `packages/speech`：129（含 DeepSeek TTS/ASR 客户端与提供方、播放进度 boundary 事件）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：39；`apps/desktop`：37（角色模型加载/缓存与示例模型包校验、气泡 store 逐字字段与非法进度过滤、逐字显示进度估算与真实边界校准）；
 - `apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、角色模型加载/待机呼吸眨眼/自定义 `look_around` 动作（`set_pet_state` 工具触发头转、张嘴、`sparkle` 特效与回待机）/损坏模型回退与截图、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
 
 ## 代码约定

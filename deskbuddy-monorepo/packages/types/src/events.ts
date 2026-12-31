@@ -13,6 +13,10 @@ export interface BubbleMessage {
   streaming?: boolean;
   /** 正在语音播报时置为 true：气泡在此期间不自动过期，播完后重新开始计时 */
   pinned?: boolean;
+  /** 正在跟随语音逐字显示：为 true 时只展示前 revealChars 个字符，不自动过期 */
+  revealing?: boolean;
+  /** 逐字显示进度（已显示字符数），仅 revealing 为 true 时生效 */
+  revealChars?: number;
 }
 
 export interface PetStateChangePayload {

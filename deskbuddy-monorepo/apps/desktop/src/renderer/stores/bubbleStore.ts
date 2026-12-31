@@ -12,7 +12,10 @@ const MAX_BUBBLES = 30;
 
 /** 可原地更新的气泡字段（流式回复增量更新文本、结束时关闭 streaming 等） */
 export type BubblePatch = Partial<
-  Pick<BubbleMessage, 'text' | 'kind' | 'durationMs' | 'streaming' | 'event' | 'pinned'>
+  Pick<
+    BubbleMessage,
+    'text' | 'kind' | 'durationMs' | 'streaming' | 'event' | 'pinned' | 'revealing' | 'revealChars'
+  >
 >;
 
 export interface BubbleState {
@@ -79,6 +82,14 @@ export const useBubbleStore = create<BubbleState>((set, get) => ({
       }
       if (typeof patch.streaming === 'boolean') next.streaming = patch.streaming;
       if (typeof patch.pinned === 'boolean') next.pinned = patch.pinned;
+      if (typeof patch.revealing === 'boolean') next.revealing = patch.revealing;
+      if (
+        typeof patch.revealChars === 'number' &&
+        Number.isFinite(patch.revealChars) &&
+        patch.revealChars >= 0
+      ) {
+        next.revealChars = Math.floor(patch.revealChars);
+      }
       if (patch.event !== undefined) next.event = patch.event;
       const bubbles = state.bubbles.slice();
       bubbles[index] = next;
