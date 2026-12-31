@@ -1,7 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { AppError, ChatMessage, ErrorCode } from '@deskbuddy/types';
 import { CloseIcon, MicIcon, MicOffIcon, PlusIcon, SendIcon, SparkleIcon, StopIcon } from './icons';
+
+/** 快捷指令：点击后直接发送对应提示词 */
+export interface ChatQuickAction {
+  label: string;
+  prompt: string;
+}
 
 /** ChatPanel 属性：完全受控的聊天面板，不直接调用 IPC */
 export interface ChatPanelProps {
@@ -24,6 +30,10 @@ export interface ChatPanelProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  /** 快捷指令（空状态与输入区上方展示） */
+  quickActions?: ChatQuickAction[];
+  /** 快捷指令点击回调；未提供时回填输入框 */
+  onQuickAction?: (prompt: string) => void;
 }
 
 /** 错误码到中文提示的映射（技术规范 5.8 及相关扩展错误码） */
@@ -72,9 +82,16 @@ function normalizeMessages(messages: ChatMessage[]): ChatMessage[] {
   return messages.filter((item): item is ChatMessage => Boolean(item && typeof item === 'object'));
 }
 
+/** 距底部多少像素内视为「停留在底部」，此时流式输出自动跟随 */
+const NEAR_BOTTOM_PX = 56;
+const TEXTAREA_MIN_HEIGHT = 52;
+const TEXTAREA_MAX_HEIGHT = 160;
+
 /**
  * 聊天面板：消息列表、流式回复、错误横幅与输入区。
- * 自动滚动依赖 useEffect + ref，SSR 渲染时安全跳过。
+ * - 自动滚动仅在用户停留底部时跟随，离开底部后显示「回到底部」；
+ * - 输入框自动增高、发送后自动聚焦；
+ * - 支持快捷指令与输入法（IME）组词回车保护。
  */
 export function ChatPanel({
   messages,
@@ -96,8 +113,14 @@ export function ChatPanel({
   placeholder = '输入消息…（Enter 发送，Shift+Enter 换行）',
   disabled = false,
   className,
+  quickActions,
+  onQuickAction,
 }: ChatPanelProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const nearBottomRef = useRef(true);
+  const prevMessageCountRef = useRef(0);
+  const [nearBottom, setNearBottom] = useState(true);
   const safeMessages = normalizeMessages(messages);
   const streamText = typeof streamingText === 'string' ? streamingText : '';
   const showEmpty =
@@ -105,22 +128,96 @@ export function ChatPanel({
   const micDisabled = disabled || micAvailable === false;
   const trimmedInput = typeof input === 'string' ? input.trim() : '';
   const canSend = !disabled && trimmedInput.length > 0;
+  const actions = Array.isArray(quickActions)
+    ? quickActions.filter(
+        (item) => item && typeof item.label === 'string' && typeof item.prompt === 'string',
+      )
+    : [];
+  const showScrollButton = !nearBottom && (safeMessages.length > 0 || streaming || streamText.length > 0);
 
-  // 新消息或流式文本更新时滚动到底部
+  const scrollToBottom = useCallback(() => {
+    const node = listRef.current;
+    nearBottomRef.current = true;
+    setNearBottom(true);
+    if (node) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, []);
+
+  // 新消息或流式文本更新时：仅在用户停留底部（或刚发出自己的消息）时跟随滚动
   useEffect(() => {
     const node = listRef.current;
-    if (node) {
+    if (!node) return;
+    const list = normalizeMessages(messages);
+    const previousCount = prevMessageCountRef.current;
+    prevMessageCountRef.current = list.length;
+    const lastMessage = list[list.length - 1];
+    const justSentOwnMessage = list.length > previousCount && lastMessage?.role === 'user';
+    if (justSentOwnMessage) {
+      nearBottomRef.current = true;
+      setNearBottom(true);
+    }
+    if (nearBottomRef.current) {
       node.scrollTop = node.scrollHeight;
     }
   }, [messages, streamingText, streaming, toolCards]);
 
+  // 输入框随内容自动增高
+  useEffect(() => {
+    const node = textareaRef.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    const next = Math.min(TEXTAREA_MAX_HEIGHT, Math.max(TEXTAREA_MIN_HEIGHT, node.scrollHeight));
+    node.style.height = `${next}px`;
+  }, [input]);
+
+  // 挂载与回复结束（或重新启用）后聚焦输入框，方便连续对话
+  useEffect(() => {
+    if (disabled) return;
+    const node = textareaRef.current;
+    if (!node) return;
+    if (streaming) return;
+    try {
+      node.focus({ preventScroll: true });
+    } catch {
+      // 忽略聚焦异常
+    }
+  }, [disabled, streaming]);
+
+  const handleScroll = () => {
+    const node = listRef.current;
+    if (!node) return;
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const next = distance <= NEAR_BOTTOM_PX;
+    nearBottomRef.current = next;
+    if (next !== nearBottom) setNearBottom(next);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
-    // 输入法组词中的回车不触发发送
-    if (event.nativeEvent.isComposing) return;
+    // 带修饰键的回车不触发发送（便于输入或快捷键组合）
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // 输入法组词中的回车不触发发送（兼容部分浏览器的 keyCode 229）
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!canSend || streaming) return;
     onSend();
+  };
+
+  const handleQuickAction = (prompt: string) => {
+    if (disabled || streaming) return;
+    const text = prompt.trim();
+    if (text.length === 0) return;
+    if (onQuickAction) {
+      onQuickAction(text);
+    } else {
+      onInputChange(text);
+      try {
+        textareaRef.current?.focus();
+      } catch {
+        // 忽略聚焦异常
+      }
+    }
   };
 
   const errorHint = error ? errorMessageForCode(error.code) : '';
@@ -152,56 +249,93 @@ export function ChatPanel({
         </div>
       </header>
 
-      <div className="db-chat__messages" ref={listRef} role="log" aria-live="polite">
-        {showEmpty ? (
-          <div className="db-chat__empty">
-            <SparkleIcon size={30} className="db-chat__empty-icon" />
-            <p className="db-chat__empty-title">今天想聊点什么？</p>
-            <p className="db-chat__empty-hint">
-              可以让我帮你找文件、读文档，或者随便聊聊天～
-            </p>
-          </div>
-        ) : null}
+      <div className="db-chat__messages-wrap">
+        <div
+          className="db-chat__messages"
+          ref={listRef}
+          role="log"
+          aria-live="polite"
+          onScroll={handleScroll}
+        >
+          {showEmpty ? (
+            <div className="db-chat__empty">
+              <SparkleIcon size={30} className="db-chat__empty-icon" />
+              <p className="db-chat__empty-title">今天想聊点什么？</p>
+              <p className="db-chat__empty-hint">
+                可以让我帮你找文件、读文档、表演个小动作，或者随便聊聊天～
+              </p>
+              {actions.length > 0 ? (
+                <div className="db-chat__quick-actions db-chat__quick-actions--empty">
+                  {actions.map((item, index) => (
+                    <button
+                      key={`${item.label}-${index}`}
+                      type="button"
+                      className="db-chat__quick-action"
+                      onClick={() => handleQuickAction(item.prompt)}
+                      disabled={disabled || streaming}
+                      title={item.prompt}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
-        {safeMessages.map((message) => {
-          const role = message.role;
-          const content = typeof message.content === 'string' ? message.content : '';
-          const label = role === 'tool' && message.toolName ? `工具 · ${message.toolName}` : roleLabel(role);
-          return (
+          {safeMessages.map((message) => {
+            const role = message.role;
+            const content = typeof message.content === 'string' ? message.content : '';
+            const label =
+              role === 'tool' && message.toolName ? `工具 · ${message.toolName}` : roleLabel(role);
+            return (
+              <div
+                key={message.id}
+                className={cx('db-chat__msg', `db-chat__msg--${role}`)}
+                data-role={role}
+              >
+                <div className="db-chat__msg-role">{label}</div>
+                <div className="db-chat__msg-bubble">
+                  <div className="db-chat__msg-content">{content}</div>
+                </div>
+              </div>
+            );
+          })}
+
+          {streaming || streamText.length > 0 ? (
             <div
-              key={message.id}
-              className={cx('db-chat__msg', `db-chat__msg--${role}`)}
-              data-role={role}
+              className={cx(
+                'db-chat__msg',
+                'db-chat__msg--assistant',
+                'db-chat__msg--streaming',
+              )}
+              data-role="assistant"
+              data-streaming={streaming ? 'true' : 'false'}
             >
-              <div className="db-chat__msg-role">{label}</div>
+              <div className="db-chat__msg-role">助手</div>
               <div className="db-chat__msg-bubble">
-                <div className="db-chat__msg-content">{content}</div>
+                <div className="db-chat__msg-content">
+                  {streamText.length > 0 ? streamText : '正在思考…'}
+                  {streaming ? <span className="db-chat__cursor" aria-hidden="true" /> : null}
+                </div>
               </div>
             </div>
-          );
-        })}
+          ) : null}
 
-        {streaming || streamText.length > 0 ? (
-          <div
-            className={cx(
-              'db-chat__msg',
-              'db-chat__msg--assistant',
-              'db-chat__msg--streaming',
-            )}
-            data-role="assistant"
-            data-streaming={streaming ? 'true' : 'false'}
+          {toolCards ? <div className="db-chat__tools">{toolCards}</div> : null}
+        </div>
+        {showScrollButton ? (
+          <button
+            type="button"
+            className="db-chat__scroll-bottom"
+            onClick={scrollToBottom}
+            aria-label="回到底部"
+            title="回到底部"
           >
-            <div className="db-chat__msg-role">助手</div>
-            <div className="db-chat__msg-bubble">
-              <div className="db-chat__msg-content">
-                {streamText.length > 0 ? streamText : '正在思考…'}
-                {streaming ? <span className="db-chat__cursor" aria-hidden="true" /> : null}
-              </div>
-            </div>
-          </div>
+            <span aria-hidden="true">↓</span>
+            <span>回到底部</span>
+          </button>
         ) : null}
-
-        {toolCards ? <div className="db-chat__tools">{toolCards}</div> : null}
       </div>
 
       {error ? (
@@ -242,8 +376,25 @@ export function ChatPanel({
             <span>正在聆听…</span>
           </div>
         ) : null}
+        {actions.length > 0 && !showEmpty ? (
+          <div className="db-chat__quick-actions" aria-label="快捷指令">
+            {actions.map((item, index) => (
+              <button
+                key={`${item.label}-${index}`}
+                type="button"
+                className="db-chat__quick-action"
+                onClick={() => handleQuickAction(item.prompt)}
+                disabled={disabled || streaming}
+                title={item.prompt}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="db-chat__input-row">
           <textarea
+            ref={textareaRef}
             className="db-textarea db-chat__textarea"
             value={input}
             onChange={(event) => onInputChange(event.target.value)}

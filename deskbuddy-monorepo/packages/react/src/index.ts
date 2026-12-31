@@ -22,7 +22,7 @@ export {
 export type { IconProps } from './icons';
 
 export { ChatPanel, errorMessageForCode } from './ChatPanel';
-export type { ChatPanelProps } from './ChatPanel';
+export type { ChatPanelProps, ChatQuickAction } from './ChatPanel';
 
 export {
   DirectoryListCard,

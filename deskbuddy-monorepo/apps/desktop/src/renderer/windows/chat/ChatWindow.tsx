@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatPanel, PlusIcon, ToastStack, TrashIcon } from '@deskbuddy/react';
+import type { ChatQuickAction } from '@deskbuddy/react';
 import { SpeechController } from '@deskbuddy/speech';
 import type { AppSettingsWithoutSecrets } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
@@ -14,6 +15,16 @@ import {
 import { useChatStore } from '../../stores/chatStore';
 import type { ToolCardEntry } from '../../stores/chatStore';
 import { ChatToolCard } from './ChatToolCard';
+
+/** 空状态与输入区快捷指令：一键让角色表演或开启轻松对话 */
+const QUICK_ACTIONS: ChatQuickAction[] = [
+  { label: '跳个舞', prompt: '跳个舞' },
+  { label: '转个圈', prompt: '转个圈' },
+  { label: '比个心', prompt: '比个心' },
+  { label: '挥挥手', prompt: '挥挥手' },
+  { label: '伸个懒腰', prompt: '伸个懒腰' },
+  { label: '夸夸我', prompt: '夸夸我今天很棒' },
+];
 
 /**
  * 对话窗：
@@ -325,9 +336,8 @@ export function ChatWindow() {
 
   const disabled = sessionsLoading || messagesLoading;
 
-  const handleSend = () => {
+  const sendText = (text: string) => {
     if (disabled || streaming) return;
-    const text = input.trim();
     if (text.length === 0) return;
     if (speechRef.current?.listening) {
       void speechRef.current.cancelListening();
@@ -336,6 +346,14 @@ export function ChatWindow() {
     setInput('');
     setPartialTranscript('');
     void sendMessage(text);
+  };
+
+  const handleSend = () => {
+    sendText(input.trim());
+  };
+
+  const handleQuickAction = (prompt: string) => {
+    sendText(prompt.trim());
   };
 
   const handleStopGenerating = () => {
@@ -513,6 +531,8 @@ export function ChatWindow() {
           toolCards={toolCardsNode}
           placeholder="和 Sylvie 说点什么…（Enter 发送，Shift+Enter 换行）"
           disabled={disabled}
+          quickActions={QUICK_ACTIONS}
+          onQuickAction={handleQuickAction}
         />
         {loading ? (
           <div className="chat-loading" role="status" aria-live="polite">

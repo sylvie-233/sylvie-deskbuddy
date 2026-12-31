@@ -357,6 +357,37 @@ describe('ChatPanel', () => {
     expect(html).toContain('custom-chat');
     expect(html).toContain('placeholder="请稍候"');
   });
+
+  it('renders quick actions in the empty state', () => {
+    const html = renderToStaticMarkup(
+      <ChatPanel
+        {...baseProps}
+        quickActions={[
+          { label: '跳个舞', prompt: '跳个舞' },
+          { label: '比个心', prompt: '比个心' },
+        ]}
+        onQuickAction={noop}
+      />,
+    );
+    expect(html).toContain('db-chat__quick-actions--empty');
+    expect(html).toContain('跳个舞');
+    expect(html).toContain('比个心');
+    expect(html).not.toContain('db-chat__scroll-bottom');
+  });
+
+  it('renders quick actions above the composer when messages exist and disables them while streaming', () => {
+    const html = renderToStaticMarkup(
+      <ChatPanel
+        {...baseProps}
+        messages={[message('1', 'user', '你好')]}
+        streaming
+        quickActions={[{ label: '转个圈', prompt: '转个圈' }]}
+      />,
+    );
+    expect(html).not.toContain('db-chat__quick-actions--empty');
+    expect(html).toContain('db-chat__quick-actions');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>转个圈<\/button>/);
+  });
 });
 
 describe('cards', () => {
