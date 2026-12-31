@@ -8,6 +8,7 @@ import {
   normalizeAtlasKey,
   normalizePetActionName,
   normalizePlaceholderEffectName,
+  normalizePlayableActionName,
   resolveAtlasImageUrl,
 } from '../src/sceneUtils';
 
@@ -38,6 +39,18 @@ describe('sceneUtils: 动作名归一化', () => {
     expect(normalizePetActionName('wave')).toBe('wave');
     expect(normalizePetActionName('WAIT_CONFIRM')).toBe('wait_confirm');
     expect(normalizePetActionName('  nod  ')).toBe('nod');
+  });
+
+  it('normalizePlayableActionName 保留合法自定义动作名，非法名回退 idle', () => {
+    expect(normalizePlayableActionName('look_around')).toBe('look_around');
+    expect(normalizePlayableActionName('  Look_Around  ')).toBe('Look_Around');
+    expect(normalizePlayableActionName('action:happy:look_around')).toBe('look_around');
+    expect(normalizePlayableActionName('dancing')).toBe('dance');
+    expect(normalizePlayableActionName('WAIT_CONFIRM')).toBe('wait_confirm');
+    expect(normalizePlayableActionName('bad action!')).toBe('idle');
+    expect(normalizePlayableActionName('x')).toBe('idle');
+    expect(normalizePlayableActionName('')).toBe('idle');
+    expect(normalizePlayableActionName(42)).toBe('idle');
   });
 
   it('解析带 mood 的资源键并取末段名称', () => {

@@ -940,6 +940,19 @@ describe('PetController pet:perform 直接表演', () => {
     controller.dispose();
   });
 
+  it('自定义模型动作经 pet:perform 与 pet:state-change 原样透传，不折叠为 idle', () => {
+    const { controller, calls, bus, scheduler } = setup();
+    bus.emit('pet:perform', { action: 'look_around' });
+    expect(actionCalls(calls)).toEqual([{ type: 'action', action: 'look_around', opts: {} }]);
+    expect(idleCount(calls)).toBe(0);
+
+    bus.emit('pet:state-change', { state: 'thinking', action: 'look_around' });
+    scheduler.advance(0);
+    expect(actionCalls(calls)).toHaveLength(2);
+    expect(actionCalls(calls)[1]).toMatchObject({ type: 'action', action: 'look_around' });
+    controller.dispose();
+  });
+
   it('idle 或非法动作回落到待机；非法情绪与空特效被忽略；强度钳制到 0~1', () => {
     const { controller, calls, bus } = setup();
     bus.emit('pet:perform', { action: 'idle' });
@@ -947,7 +960,7 @@ describe('PetController pet:perform 直接表演', () => {
     expect(actionCalls(calls)).toHaveLength(0);
 
     bus.emit('pet:perform', {
-      action: 'moonwalk' as unknown as 'wave',
+      action: 'moon walk!' as unknown as 'wave',
       emotion: 'angry' as unknown as PetEmotion,
       effect: '   ',
       intensity: 5,

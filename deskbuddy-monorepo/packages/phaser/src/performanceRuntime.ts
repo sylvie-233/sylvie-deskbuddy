@@ -7,7 +7,6 @@ import type {
   PerformanceEvent,
   PerformanceTuning,
   PerformanceTuningOverride,
-  PetAction,
   PetEmotion,
   PetState,
   PetStateHint,
@@ -29,6 +28,7 @@ import {
   mergePerformanceTuning,
   performanceEventForState,
   petBus,
+  resolveAvailableActionSet,
 } from '@deskbuddy/core';
 import type {
   BondUpdate,
@@ -60,6 +60,8 @@ export interface PerformanceRuntimeOptions {
   bond?: BondState | null;
   /** 可用资源键集合；给出时严格使用该集合 */
   availableAssets?: Iterable<string>;
+  /** 可用动作集合（内置动作或模型 Motion 动作）；缺省为内置 26 动作，同时用于占位动作键生成 */
+  availableActions?: Iterable<string>;
   /** 事件总线；缺省使用全局 petBus，传 null 可关闭（便于测试） */
   bus?: PetBus | null;
   now?: () => number;
@@ -119,6 +121,8 @@ export interface RuntimeConfigPatch {
   templates?: LineTemplate[];
   tuning?: RuntimeTuningInput;
   availableAssets?: Iterable<string>;
+  /** 可用动作集合；传 null 重置为内置 26 动作 */
+  availableActions?: Iterable<string> | null;
 }
 
 /** createRuntimeFromFiles 的输入：编辑器导出的原始 JSON（未校验） */
@@ -131,7 +135,7 @@ export interface RuntimeConfigFiles {
 /** 占位资源键生成参数 */
 export interface PlaceholderAssetKeyOptions {
   moods?: readonly MoodLabel[];
-  actions?: readonly PetAction[];
+  actions?: readonly string[];
   emotions?: readonly PetEmotion[];
   effects?: readonly string[];
   /** 额外原样加入的资源键（会被裁剪、去重） */
@@ -161,7 +165,7 @@ const MOOD_LABEL_LIST: readonly MoodLabel[] = [
 ];
 
 // 占位动作键与核心枚举保持一致（新增动作只需更新 @deskbuddy/core 的 PET_ACTIONS）
-const PET_ACTION_LIST: readonly PetAction[] = PET_ACTIONS;
+const PET_ACTION_LIST: readonly string[] = PET_ACTIONS;
 
 const PET_EMOTION_LIST: readonly PetEmotion[] = [
   'neutral',
@@ -357,12 +361,15 @@ function stripCooldownTuning(tuning: PerformanceTuning): Partial<PerformanceTuni
   };
 }
 
-function resolveAvailableAssets(options: PerformanceRuntimeOptions): Set<string> {
+function resolveAvailableAssets(
+  options: PerformanceRuntimeOptions,
+  availableActions: ReadonlySet<string>,
+): Set<string> {
   if (options.availableAssets !== undefined && options.availableAssets !== null) {
     return new Set<string>(options.availableAssets);
   }
   if (options.placeholderAssets !== false) {
-    return new Set<string>(PLACEHOLDER_ASSET_KEYS);
+    return new Set<string>(createPlaceholderAssetKeys({ actions: [...availableActions] }));
   }
   return new Set<string>();
 }
@@ -404,6 +411,8 @@ export class PerformanceRuntime {
   private poolInstance: PerformancePool;
   private lineBankInstance: LineBank;
   private availableAssets: Set<string>;
+  private availableActionNames: Set<string>;
+  private explicitAvailableAssets: boolean;
   private fallbackInstance: AssetFallback;
   private templates: LineTemplate[];
   private readonly directorInstance: PerformanceDirector;
@@ -448,7 +457,10 @@ export class PerformanceRuntime {
       now: this.nowFn,
     });
 
-    this.availableAssets = resolveAvailableAssets(safeOptions);
+    this.availableActionNames = resolveAvailableActionSet(safeOptions.availableActions);
+    this.explicitAvailableAssets =
+      safeOptions.availableAssets !== undefined && safeOptions.availableAssets !== null;
+    this.availableAssets = resolveAvailableAssets(safeOptions, this.availableActionNames);
     this.fallbackInstance = AssetFallback.forKeys(this.availableAssets, {
       chain: this.tuningValue.assetFallbackChain,
     });
@@ -460,6 +472,7 @@ export class PerformanceRuntime {
       tuning: stripCooldownTuning(this.tuningValue),
       now: this.nowFn,
       random: this.randomFn,
+      availableActions: this.availableActionNames,
     });
   }
 
@@ -750,24 +763,40 @@ export class PerformanceRuntime {
       poolChanged = true;
     }
 
+    // 可用动作集合（模型切换时更新）
+    let actionsChanged = false;
+    if ('availableActions' in patch) {
+      this.availableActionNames = resolveAvailableActionSet(patch.availableActions);
+      actionsChanged = true;
+    }
+
     // 素材回退解析器
     let fallbackChanged = false;
-    if (patch.availableAssets !== undefined || tuningChanged) {
-      if (patch.availableAssets !== undefined) {
-        this.availableAssets = new Set<string>(patch.availableAssets);
-      }
+    if (patch.availableAssets !== undefined && patch.availableAssets !== null) {
+      this.availableAssets = new Set<string>(patch.availableAssets);
+      this.explicitAvailableAssets = true;
+      fallbackChanged = true;
+    }
+    if (actionsChanged && !this.explicitAvailableAssets) {
+      this.availableAssets = new Set<string>(
+        createPlaceholderAssetKeys({ actions: [...this.availableActionNames] }),
+      );
+      fallbackChanged = true;
+    }
+    if (fallbackChanged || tuningChanged) {
       this.fallbackInstance = AssetFallback.forKeys(this.availableAssets, {
         chain: this.tuningValue.assetFallbackChain,
       });
       fallbackChanged = true;
     }
 
-    if (poolChanged || lineBankChanged || fallbackChanged || tuningChanged) {
+    if (poolChanged || lineBankChanged || fallbackChanged || tuningChanged || actionsChanged) {
       this.directorInstance.updateConfig({
         ...(poolChanged ? { pool: this.poolInstance } : {}),
         ...(lineBankChanged ? { lineBank: this.lineBankInstance } : {}),
         ...(fallbackChanged ? { fallback: this.fallbackInstance } : {}),
         ...(tuningChanged ? { tuning: stripCooldownTuning(this.tuningValue) } : {}),
+        ...(actionsChanged ? { availableActions: this.availableActionNames } : {}),
       });
     }
   }

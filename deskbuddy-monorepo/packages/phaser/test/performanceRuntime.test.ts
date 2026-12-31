@@ -654,6 +654,67 @@ describe('PerformanceRuntime 资产回退', () => {
     expect(payloadsOf(log, 'pet:performance')[0]?.script).toBe(result.script);
   });
 
+  it('availableActions 决定动态动作候选是否可播，updateConfig 切换后立即生效', () => {
+    const lookCandidate: PerformanceCandidate = {
+      id: 'look-1',
+      event: 'receive',
+      action: 'look_around',
+      emotion: 'happy',
+      effects: [],
+      durationMs: 1000,
+      weight: 1,
+      minLevel: 'stranger',
+      cooldownKey: 'look',
+      interruptible: true,
+    };
+    const { runtime, log } = makeRuntime({
+      pool: new PerformancePool([lookCandidate]),
+      availableActions: ['look_around'],
+    });
+    const result = runtime.applyPhase({ state: 'listening' }, { now: 1000 });
+    expect(result.script?.fallback).toBe(false);
+    expect(result.script?.candidate.id).toBe('look-1');
+    expect(result.script?.action).toBe('look_around');
+    expect(result.script?.actionKey).toBe('action:neutral:look_around');
+    expect(payloadsOf(log, 'pet:performance')[0]?.script.candidate.action).toBe('look_around');
+
+    runtime.complete(1100);
+    runtime.updateConfig({ availableActions: ['wave'] });
+    const afterSwitch = runtime.applyPhase({ state: 'listening' }, { now: 2000 });
+    // look_around 不在新动作集合中 → 跳过候选并回退
+    expect(afterSwitch.script?.fallback).toBe(true);
+    expect(afterSwitch.script?.candidate.id).toBe('fallback-receive');
+  });
+
+  it('显式 availableAssets 不会被 availableActions 变更覆盖', () => {
+    const lookCandidate: PerformanceCandidate = {
+      id: 'look-1',
+      event: 'receive',
+      action: 'look_around',
+      emotion: 'happy',
+      effects: [],
+      durationMs: 1000,
+      weight: 1,
+      minLevel: 'stranger',
+      cooldownKey: 'look-explicit',
+      interruptible: true,
+    };
+    const { runtime } = makeRuntime({
+      pool: new PerformancePool([lookCandidate]),
+      availableAssets: ['action:neutral:look_around', 'emotion:neutral:happy'],
+      availableActions: ['look_around'],
+    });
+    runtime.updateConfig({ availableActions: ['wave'] });
+    const result = runtime.applyPhase({ state: 'listening' }, { now: 1000 });
+    // 显式资源仍存在，但候选动作不在可用动作集合中 → 仍回退
+    expect(result.script?.fallback).toBe(true);
+    runtime.updateConfig({ availableActions: ['look_around'] });
+    runtime.complete(1100);
+    const restored = runtime.applyPhase({ state: 'listening' }, { now: 2000 });
+    expect(restored.script?.fallback).toBe(false);
+    expect(restored.script?.actionKey).toBe('action:neutral:look_around');
+  });
+
   it('有限 availableAssets 无法解析动作/表情时跳过候选并回退', () => {
     const { runtime } = makeRuntime({ availableAssets: ['action:wave', 'emotion:happy'] });
     const result = runtime.applyPhase({ state: 'listening' }, { now: 1000 });

@@ -4,7 +4,7 @@
  * 图集图片地址解析以及指针屏幕坐标提取。
  */
 import type { AtlasDocument, PetAction } from '@deskbuddy/types';
-import { PET_ACTIONS } from '@deskbuddy/core';
+import { PET_ACTIONS, isActionName } from '@deskbuddy/core';
 import { parseAssetKey } from './performanceRuntime';
 
 /** 常见动作别名 → 标准 PetAction */
@@ -79,6 +79,20 @@ export function normalizePetActionName(raw: unknown): PetAction {
   const normalized = name.toLowerCase();
   if (PET_ACTION_SET.has(normalized)) return normalized as PetAction;
   return PET_ACTION_ALIASES[normalized] ?? 'idle';
+}
+
+/**
+ * 归一化可播放动作名：内置动作/别名归一化为标准 PetAction，
+ * 合法自定义动作名（如模型 Motion 的 look_around）原样保留，非法名称回退为 'idle'。
+ */
+export function normalizePlayableActionName(raw: unknown): string {
+  const name = extractAssetName(raw);
+  if (!name) return 'idle';
+  const normalized = name.toLowerCase();
+  if (PET_ACTION_SET.has(normalized)) return normalized;
+  const alias = PET_ACTION_ALIASES[normalized];
+  if (alias) return alias;
+  return isActionName(name) ? name : 'idle';
 }
 
 export type PlaceholderEffectKind =

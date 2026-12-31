@@ -14,7 +14,7 @@ import { DEFAULT_PERFORMANCE_TUNING, PET_EMOTIONS, PET_STATES, PetStateMachine, 
 import type { DirectedPerformanceScript } from '@deskbuddy/core';
 import type { PetBus } from './performanceRuntime';
 import { parseAssetKey, petStateForPerformanceEvent } from './performanceRuntime';
-import { normalizePetActionName } from './sceneUtils';
+import { normalizePlayableActionName } from './sceneUtils';
 
 /** 控制器调用场景播放动作时的参数 */
 export interface PetActionPlaybackOptions {
@@ -391,7 +391,7 @@ export class PetController {
       }
     }
 
-    const action = normalizePetActionName(payload.action);
+    const action = normalizePlayableActionName(payload.action);
     if (action === 'idle') {
       this.adapter.resetToIdle();
       return;
@@ -412,7 +412,10 @@ export class PetController {
     this.touchInteraction(at);
     this.syncStateMachine(state, at);
 
-    const action = payload.action ?? DEFAULT_STATE_ACTION[state] ?? 'idle';
+    const action =
+      payload.action !== undefined
+        ? normalizePlayableActionName(payload.action)
+        : (DEFAULT_STATE_ACTION[state] ?? 'idle');
     const fallbackEmotion = DEFAULT_STATE_EMOTION[state];
     const emotion: PetEmotion | undefined = payload.emotion ?? fallbackEmotion;
     if (emotion !== undefined) this.adapter.setEmotion(emotion);
