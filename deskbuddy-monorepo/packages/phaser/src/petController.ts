@@ -148,6 +148,16 @@ function resolveActionName(
   return 'idle';
 }
 
+/** 导演空回落脚本（事件非 idle、无可用候选，动作回退 idle）不应打断当前正在播放的动作 */
+function isFallbackIdleScript(
+  script: PerformanceScript | DirectedPerformanceScript,
+  actionName: string,
+): boolean {
+  if (actionName !== 'idle' || script.event === 'idle') return false;
+  const candidateId = asDirected(script).candidateId ?? script.candidate?.id;
+  return typeof candidateId === 'string' && candidateId.startsWith('fallback-');
+}
+
 function resolveEmotion(
   script: PerformanceScript | DirectedPerformanceScript,
   directed: Partial<DirectedPerformanceScript>,
@@ -337,19 +347,23 @@ export class PetController {
       return;
     }
 
-    const playAction = (): void => {
-      if (this.disposed || token !== this.scriptToken) return;
-      this.adapter.playAction(actionName, {
-        durationMs,
-        emotion,
-        effectKeys: [...effectNames],
-      });
-    };
-
-    if (actionStartMs <= 0) {
-      playAction();
+    if (isFallbackIdleScript(script, actionName)) {
+      // 空回落只保留表情/特效/台词节拍，避免把模型自定义动作截断为待机
     } else {
-      this.schedule(playAction, actionStartMs);
+      const playAction = (): void => {
+        if (this.disposed || token !== this.scriptToken) return;
+        this.adapter.playAction(actionName, {
+          durationMs,
+          emotion,
+          effectKeys: [...effectNames],
+        });
+      };
+
+      if (actionStartMs <= 0) {
+        playAction();
+      } else {
+        this.schedule(playAction, actionStartMs);
+      }
     }
 
     // 段落结束后释放 activeScript 标记（场景自身会在动作时长结束后回待机）
@@ -426,11 +440,13 @@ export class PetController {
       if (this.disposed) return;
       const key = `state:${state}:${action}`;
       if (this.shouldDebounce(key, this.nowFn())) return;
-      if (state === 'idle' || action === 'idle') {
-        if (state === 'idle') this.activeScriptValue = null;
+      if (state === 'idle') {
+        this.activeScriptValue = null;
         this.adapter.resetToIdle();
         return;
       }
+      // 非 idle 阶段携带 idle 动作（无可用候选的空回落）不打断当前动作
+      if (action === 'idle') return;
       const opts: PetActionPlaybackOptions = { durationMs: DEFAULT_STATE_ACTION_DURATION_MS };
       if (emotion !== undefined) opts.emotion = emotion;
       this.adapter.playAction(action, opts);

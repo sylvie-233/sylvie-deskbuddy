@@ -953,6 +953,43 @@ describe('PetController pet:perform 直接表演', () => {
     controller.dispose();
   });
 
+  it('模型自定义动作不会被无候选阶段的 idle 空回落脚本或状态打断', () => {
+    const { controller, calls, bus, scheduler } = setup();
+    bus.emit('pet:perform', { action: 'look_around' });
+    expect(actionCalls(calls)).toHaveLength(1);
+    expect(idleCount(calls)).toBe(0);
+
+    const fallbackThinking = makeDirected({
+      event: 'thinking',
+      candidate: makeCandidate({
+        id: 'fallback-thinking',
+        event: 'thinking',
+        action: 'idle',
+        emotion: 'neutral',
+        durationMs: 600,
+      }),
+      candidateId: 'fallback-thinking',
+      action: 'idle',
+      actionKey: 'idle',
+      emotion: 'neutral',
+      emotionKey: 'neutral',
+      effectKeys: [],
+      durationMs: 600,
+      fallback: true,
+      beat: { lineDelayMs: 0, actionStartMs: 0, effectStartMs: 0, holdMs: 0 },
+    });
+    bus.emit('pet:performance', { script: fallbackThinking });
+    scheduler.advance(0);
+    expect(actionCalls(calls)).toHaveLength(1);
+    expect(idleCount(calls)).toBe(0);
+
+    bus.emit('pet:state-change', { state: 'thinking', action: 'idle' });
+    scheduler.advance(0);
+    expect(actionCalls(calls)).toHaveLength(1);
+    expect(idleCount(calls)).toBe(0);
+    controller.dispose();
+  });
+
   it('idle 或非法动作回落到待机；非法情绪与空特效被忽略；强度钳制到 0~1', () => {
     const { controller, calls, bus } = setup();
     bus.emit('pet:perform', { action: 'idle' });
