@@ -25,3 +25,5 @@ export * from './speechText';
 export * from './character/limits';
 export * from './character/standardParameters';
 export * from './character/modelValidation';
+export * from './character/keyform';
+export * from './character/pose';
