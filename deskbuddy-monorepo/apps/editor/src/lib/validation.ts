@@ -19,6 +19,7 @@ import {
   PET_EMOTIONS,
 } from './constants';
 import { rectsOverlap } from './imageOps';
+import { getModelActionNameSet } from './character/modelActions';
 import { validatePlaceholders } from './placeholders';
 import type { EditorProject } from './project';
 
@@ -133,6 +134,8 @@ function validateCandidateStructure(
   options: {
     checkRefs: boolean;
     availableActions?: ReadonlySet<string>;
+    /** 当前角色模型 Motion 提供的动作集合（这些动作无需 assetMapping.actions 映射） */
+    modelActions?: ReadonlySet<string>;
     actionsTable?: Record<string, string>;
     emotionsTable?: Record<string, string>;
     effectsTable?: Record<string, string>;
@@ -296,12 +299,16 @@ function validateCandidateStructure(
       }
     }
 
-    if (actionValid && !hasOwnKey(options.actionsTable, raw.action as string)) {
+    if (
+      actionValid &&
+      !hasOwnKey(options.actionsTable, raw.action as string) &&
+      !options.modelActions?.has(raw.action as string)
+    ) {
       push(
         issues,
         'error',
         'DANGLING_ACTION',
-        `候选动作「${String(raw.action)}」未在 assetMapping.actions 中配置`,
+        `候选动作「${String(raw.action)}」未在 assetMapping.actions 或角色模型 Motion 中提供`,
         `${path}.action`,
       );
     }
@@ -968,9 +975,12 @@ export function validateProject(project: EditorProject): ValidationIssue[] {
   const candidateSeenIds = new Set<string>();
   const candidateSeenSignatures = new Map<string, string>();
   const candidateEvents = new Set<PerformanceEvent>();
+  // 合并动作目录：模型 Motion 提供的 action 可直接作为候选动作，无需素材映射
+  const modelActions = getModelActionNameSet(project.characterModel?.document);
   candidates.forEach((candidate, index) => {
     validateCandidateStructure(issues, candidate, `candidates[${index}]`, {
       checkRefs: true,
+      modelActions,
       actionsTable,
       emotionsTable,
       effectsTable: project.assetMapping?.effects,
@@ -1190,6 +1200,8 @@ function validateFormatVersion(formatVersion: unknown, path: string, issues: Val
 export interface ValidatePerformancePoolOptions {
   /** 可用动作集合（含模型 Motion 动作）；缺省为内置动作集合 */
   availableActions?: Iterable<string>;
+  /** 当前角色模型 Motion 提供的动作集合（用于区分悬空映射） */
+  modelActions?: Iterable<string>;
 }
 
 export function validatePerformancePoolFile(
@@ -1209,11 +1221,15 @@ export function validatePerformancePoolFile(
   }
   const seenIds = new Set<string>();
   const seenSignatures = new Map<string, string>();
-  const availableActions = new Set<string>(options?.availableActions ?? PET_ACTIONS);
+  const modelActions = options?.modelActions ? new Set<string>(options.modelActions) : undefined;
+  const availableActions = new Set<string>(
+    options?.availableActions ?? [...PET_ACTIONS, ...(modelActions ?? [])],
+  );
   raw.candidates.forEach((candidate, index) => {
     validateCandidateStructure(issues, candidate, `candidates[${index}]`, {
       checkRefs: false,
       availableActions,
+      ...(modelActions ? { modelActions } : {}),
       seenIds,
       seenSignatures,
     });

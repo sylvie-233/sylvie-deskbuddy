@@ -17,6 +17,7 @@ import {
 } from './constants';
 import { createDefaultDeformConfig, type DeformReservedConfig } from './deform';
 import type { AnimationAsset, EditorProject, FrameAsset, SpriteSource } from './project';
+import { getEditorActionCatalog } from './character/modelActions';
 import { normalizeCharacterModelProject } from './character/projectModel';
 import {
   hasErrors,
@@ -246,9 +247,11 @@ export function buildExport(project: EditorProject): ExportResult {
     message: warning,
   }));
 
+  // 合并动作目录：内置动作 + 当前模型 Motion 的 action（与桌面端配置校验口径一致）
+  const actionCatalog = getEditorActionCatalog(project.characterModel?.document);
   const generatedIssues = mergeIssues([
     atlasWarnings,
-    validatePerformancePoolFile(pool),
+    validatePerformancePoolFile(pool, { availableActions: actionCatalog.actions }),
     validateLineTemplatesFile(lines),
     validateTuningFile(tuning),
     validateAtlasDocument(atlasJson),

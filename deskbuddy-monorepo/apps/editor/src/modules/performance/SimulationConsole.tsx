@@ -681,6 +681,11 @@ export default function SimulationConsole() {
                       ) : null}
                       <span className="perf-chip perf-chip-event">{EVENT_LABEL_TEXT[picked.event]}</span>
                       <span className="perf-chip">动作：{ACTION_LABEL_TEXT[picked.action] ?? picked.action}</span>
+                      {displayed.modelMotionIds && displayed.modelMotionIds.length > 0 ? (
+                        <span className="perf-chip perf-chip-mood">
+                          模型 Motion：{displayed.modelMotionIds.join('、')}
+                        </span>
+                      ) : null}
                       <span className="perf-chip">情绪：{EMOTION_LABEL_TEXT[picked.emotion] ?? picked.emotion}</span>
                       <span className="perf-chip perf-chip-mood">
                         最低阶段：{LEVEL_LABEL_TEXT[picked.minLevel]}

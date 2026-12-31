@@ -30,6 +30,7 @@ import {
   PERFORMANCE_EVENTS,
   PLACEHOLDER_PATTERN,
   affinityLevelIndex,
+  getModelActionInfos,
   meetsAffinityLevel,
   resolveAssetKey,
   resolvePerformanceTuning,
@@ -589,9 +590,15 @@ export function mappingTable(mapping: AssetMappingConfig, kind: MappingKind): Re
   return mapping[kind] ?? {};
 }
 
-/** 新增映射行的候选键列表（动作 / 情绪使用枚举，特效使用常见特效名） */
-export function mappingKeyOptions(kind: MappingKind): readonly string[] {
-  if (kind === 'actions') return PET_ACTIONS;
+/** 新增映射行的候选键列表（动作使用内置枚举 + 可选的模型 Motion 动作，情绪使用枚举，特效使用常见特效名） */
+export function mappingKeyOptions(
+  kind: MappingKind,
+  extraActions?: readonly string[],
+): readonly string[] {
+  if (kind === 'actions') {
+    if (!extraActions || extraActions.length === 0) return PET_ACTIONS;
+    return Array.from(new Set<string>([...PET_ACTIONS, ...extraActions]));
+  }
   if (kind === 'emotions') return PET_EMOTIONS;
   return KNOWN_EFFECT_NAMES;
 }
@@ -729,6 +736,9 @@ export function mappingSampleNameOptions(project: EditorProject, kind: AssetKind
   const mappingKey: MappingKind = kind === 'action' ? 'actions' : kind === 'emotion' ? 'emotions' : 'effects';
   const base = mappingKeyOptions(mappingKey);
   for (const option of base) add(option);
+  if (kind === 'action') {
+    for (const info of getModelActionInfos(project.characterModel?.document)) add(info.action);
+  }
   for (const key of Object.keys(mappingTable(project.assetMapping, mappingKey))) add(key);
   for (const candidate of project.candidates) {
     if (kind === 'action') add(candidate.action);

@@ -441,6 +441,16 @@ export type {
 } from './character/motionOps';
 
 export {
+  getAvailableActionNames,
+  getEditorActionCatalog,
+  getModelActionInfoMap,
+  getModelActionInfos,
+  getModelActionNameSet,
+  getModelMotionIdsForAction,
+} from './character/modelActions';
+export type { ModelActionInfo } from './character/modelActions';
+
+export {
   buildModelPackage,
   buildModelPackageZip,
   decodeBase64,

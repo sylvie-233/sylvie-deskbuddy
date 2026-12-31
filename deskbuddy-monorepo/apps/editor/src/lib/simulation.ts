@@ -32,6 +32,7 @@ import type {
   PerformanceHistoryRecord,
   ResolvedAssetKeys,
 } from '@deskbuddy/core';
+import { getEditorActionCatalog } from './character/modelActions';
 import {
   ACTION_LABEL_TEXT,
   EMOTION_LABEL_TEXT,
@@ -79,6 +80,8 @@ export interface SimulationCandidateResult {
   emotionKey?: string;
   effectKeys?: string[];
   droppedEffects?: string[];
+  /** 候选 action 对应的模型 Motion id 列表（由角色模型 Motion 提供时存在） */
+  modelMotionIds?: string[];
 }
 
 export interface SimulationSegment {
@@ -99,6 +102,8 @@ export interface SimulationAssetResolution {
   directMapped: boolean;
   usedFallback: boolean;
   resolved: boolean;
+  /** 动作由模型 Motion 提供时的 Motion id 列表 */
+  modelMotionIds?: string[];
 }
 
 export interface SimulationMoodTransition {
@@ -134,6 +139,8 @@ export interface SimulationResult {
   fallbackReason?: SimulationFallbackReason;
   /** 动作/情绪/特效经回退链解析（不改变 script.fallback 语义） */
   assetFallbackUsed: boolean;
+  /** 生效脚本动作对应的模型 Motion id 列表（由角色模型 Motion 提供时存在） */
+  modelMotionIds?: string[];
   assets: SimulationAssetResolution[];
   segments: SimulationSegment[];
   priority: number;
@@ -273,6 +280,7 @@ interface CandidateAssetResolution {
   effectKeys: string[];
   droppedEffects: string[];
   available: boolean;
+  modelMotionIds?: string[];
 }
 
 interface AssetResolver {
@@ -296,9 +304,20 @@ function createAssetResolver(project: EditorProject, configuredChain: readonly s
     effect: new AssetFallback((key) => mappingHasRenderedKey(tables.effect, key), { chain }),
   };
 
+  // 模型 Motion 提供的动作：无需素材映射即可解析为模型动作，并记录 Motion id 供模拟器展示
+  const modelActionMotions = new Map<string, string[]>();
+  for (const entry of getEditorActionCatalog(project.characterModel?.document).modelEntries) {
+    if (!modelActionMotions.has(entry.action)) {
+      modelActionMotions.set(entry.action, [...(entry.motionIds ?? [])]);
+    }
+  }
+
   const resolveRow = (kind: SimulationAssetKind, name: string, mood: MoodLabel): SimulationAssetResolution => {
-    const resolvedKey = fallbacks[kind].resolve(kind, name, mood);
-    const directMapped = resolvedKey !== null && resolvedKey === name;
+    const rawResolvedKey = fallbacks[kind].resolve(kind, name, mood);
+    const modelMotionIds = kind === 'action' ? modelActionMotions.get(name) : undefined;
+    const modelProvided = modelMotionIds !== undefined;
+    const resolvedKey = rawResolvedKey === null && modelProvided ? name : rawResolvedKey;
+    const directMapped = resolvedKey !== null && (resolvedKey === name || modelProvided);
     const primaryMoodKey = `${kind}:${mood}:${name}`;
     const primaryHit = directMapped || (resolvedKey !== null && resolvedKey === primaryMoodKey);
     const row: SimulationAssetResolution = {
@@ -310,6 +329,7 @@ function createAssetResolver(project: EditorProject, configuredChain: readonly s
       resolved: resolvedKey !== null,
     };
     if (resolvedKey !== null) row.resolvedKey = resolvedKey;
+    if (modelMotionIds && modelMotionIds.length > 0) row.modelMotionIds = [...modelMotionIds];
     return row;
   };
 
@@ -347,6 +367,9 @@ function createAssetResolver(project: EditorProject, configuredChain: readonly s
     };
     if (actionRow.resolvedKey) resolution.actionKey = actionRow.resolvedKey;
     if (emotionRow.resolvedKey) resolution.emotionKey = emotionRow.resolvedKey;
+    if (actionRow.modelMotionIds && actionRow.modelMotionIds.length > 0) {
+      resolution.modelMotionIds = [...actionRow.modelMotionIds];
+    }
     return resolution;
   };
 
@@ -600,8 +623,11 @@ function createSession(options: SessionCreateOptions): SimulationSession {
   const lineBank = new LineBank(templates, { random });
   const configuredChain = resolveEffectiveAssetChain(project, baseTuning);
   const assetResolver = createAssetResolver(project, configuredChain);
-  // 可用动作集合：内置动作 + 工程 assetMapping / 候选中声明的自定义动作
+  // 可用动作集合：内置动作 + 角色模型 Motion 动作 + 工程 assetMapping / 候选中声明的自定义动作
   const availableActions = new Set<string>(PET_ACTIONS);
+  for (const action of getEditorActionCatalog(project.characterModel?.document).actions) {
+    availableActions.add(action);
+  }
   for (const key of Object.keys(project.assetMapping?.actions ?? {})) availableActions.add(key);
   for (const candidate of candidates) {
     if (isActionName(candidate.action)) availableActions.add(candidate.action);
@@ -778,6 +804,9 @@ function buildCandidateDetails(session: SimulationSession, input: SimulationInpu
     if (resolution.emotionKey !== undefined) row.emotionKey = resolution.emotionKey;
     if (resolution.effectKeys.length > 0) row.effectKeys = [...resolution.effectKeys];
     if (resolution.droppedEffects.length > 0) row.droppedEffects = [...resolution.droppedEffects];
+    if (resolution.modelMotionIds && resolution.modelMotionIds.length > 0) {
+      row.modelMotionIds = [...resolution.modelMotionIds];
+    }
     rows.push(row);
   }
 
@@ -1122,6 +1151,18 @@ function runSessionStep(
     if (lineMissing) result.lineMissing = true;
     if (lineTemplate) result.lineTemplate = lineTemplate;
     if (fallbackReason !== undefined) result.fallbackReason = fallbackReason;
+    if (!fallbackScript && picked) {
+      const pickedModelMotions = details.candidates.find(
+        (row) => row.candidate.id === picked.id,
+      )?.modelMotionIds;
+      if (pickedModelMotions && pickedModelMotions.length > 0) {
+        result.modelMotionIds = [...pickedModelMotions];
+        pushUnique(
+          notes,
+          `动作「${script.action}」由角色模型 Motion 提供：${pickedModelMotions.join('、')}`,
+        );
+      }
+    }
     return result;
   }
 

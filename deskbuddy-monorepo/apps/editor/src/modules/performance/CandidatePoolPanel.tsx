@@ -8,7 +8,6 @@ import type {
   MoodLabel,
   PerformanceCandidate,
   PerformanceEvent,
-  PetAction,
 } from '@deskbuddy/types';
 import NumberField from '../../components/NumberField';
 import {
@@ -24,6 +23,7 @@ import {
   PERFORMANCE_EVENTS,
   addCandidate,
   buildCandidate,
+  getModelActionInfoMap,
   groupCandidates,
   removeCandidate,
   setMappingEntry,
@@ -587,9 +587,15 @@ function CandidateEditor({
     updateProject((current) => updateCandidate(current, candidate.id, changes));
   };
 
-  const actionOptions: readonly string[] = PET_ACTIONS.includes(candidate.action as PetAction)
-    ? PET_ACTIONS
-    : [candidate.action, ...PET_ACTIONS];
+  // 动作下拉 = 内置动作 + 当前角色模型 Motion 提供的 action（E-23）
+  const modelActionMap = getModelActionInfoMap(project.characterModel?.document);
+  const baseActionOptions: readonly string[] = Array.from(
+    new Set<string>([...PET_ACTIONS, ...modelActionMap.keys()]),
+  );
+  const actionOptions: readonly string[] = baseActionOptions.includes(candidate.action)
+    ? baseActionOptions
+    : [candidate.action, ...baseActionOptions];
+  const currentModelAction = modelActionMap.get(candidate.action);
   const emotionOptions: readonly string[] = PET_EMOTIONS.includes(candidate.emotion)
     ? PET_EMOTIONS
     : [candidate.emotion, ...PET_EMOTIONS];
@@ -609,7 +615,8 @@ function CandidateEditor({
   const hasKey = (table: Record<string, string>, key: string): boolean =>
     Object.prototype.hasOwnProperty.call(table, key);
 
-  const actionMissing = !hasKey(actionsTable, candidate.action);
+  // 模型 Motion 提供动作时无需在 assetMapping.actions 中配置映射
+  const actionMissing = !currentModelAction && !hasKey(actionsTable, candidate.action);
   const emotionMissing = !hasKey(emotionsTable, candidate.emotion);
   const currentEffects = candidate.effects ?? [];
   const missingEffects = currentEffects.filter((effect) => !hasKey(effectsTable, effect));
@@ -719,12 +726,25 @@ function CandidateEditor({
                 value={candidate.action}
                 onChange={(event) => patch({ action: event.target.value as PerformanceCandidate['action'] })}
               >
-                {actionOptions.map((action) => (
-                  <option key={action} value={action}>
-                    {ACTION_LABEL_TEXT[action as PerformanceCandidate['action']] ?? action}（{action}）
-                  </option>
-                ))}
+                {actionOptions.map((action) => {
+                  const modelInfo = modelActionMap.get(action);
+                  const builtinLabel = ACTION_LABEL_TEXT[action as PerformanceCandidate['action']];
+                  const label = modelInfo
+                    ? `${builtinLabel ?? modelInfo.name}（${action} · 模型）`
+                    : `${builtinLabel ?? action}（${action}）`;
+                  return (
+                    <option key={action} value={action}>
+                      {label}
+                    </option>
+                  );
+                })}
               </select>
+              {currentModelAction ? (
+                <span className="hint">
+                  模型动作：{currentModelAction.motionIds.join('、') || '—'}
+                  （由角色模型 Motion 提供，无需素材映射；演出模拟将解析到该动作）
+                </span>
+              ) : null}
             </label>
             <label className="perf-field">
               <span className="field-label">情绪（emotion）</span>

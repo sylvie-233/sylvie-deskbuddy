@@ -7,6 +7,7 @@ import {
   DEFAULT_ASSET_FALLBACK_CHAIN,
   EMOTION_LABEL_TEXT,
   EVENT_LABEL_TEXT,
+  getModelActionInfos,
   LEVEL_LABEL_TEXT,
   MOOD_LABELS,
   MOOD_LABEL_TEXT,
@@ -186,7 +187,11 @@ interface MappingTableCardProps {
 function MappingTableCard({ project, kind, issues, updateProject }: MappingTableCardProps) {
   const table = mappingTable(project.assetMapping, kind);
   const entries = Object.entries(table);
-  const options = mappingKeyOptions(kind);
+  const modelActionNames =
+    kind === 'actions'
+      ? getModelActionInfos(project.characterModel?.document).map((info) => info.action)
+      : [];
+  const options = mappingKeyOptions(kind, modelActionNames);
   const [selectedKey, setSelectedKey] = useState('');
   const [customKey, setCustomKey] = useState('');
   const [newValue, setNewValue] = useState('');
