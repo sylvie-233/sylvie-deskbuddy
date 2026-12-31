@@ -7307,3 +7307,60 @@ input[type='range'] {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+
+.char-expr-param-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.char-expr-param {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.char-expr-param__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.char-expr-param__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.char-expr-param__value {
+  flex: none;
+  width: 84px;
+}
+
+.char-expr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.char-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.char-inline-form .select {
+  flex: 1;
+  min-width: 0;
+}

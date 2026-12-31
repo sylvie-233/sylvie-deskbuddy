@@ -449,6 +449,42 @@ export {
   getModelMotionIdsForAction,
 } from './character/modelActions';
 export type { ModelActionInfo } from './character/modelActions';
+export {
+  DEFAULT_EXPRESSION_MODE,
+  EXPRESSION_FADE_MAX_MS,
+  EXPRESSION_FADE_MIN_MS,
+  EXPRESSION_MODE_OPTIONS,
+  MAX_EXPRESSIONS,
+  addExpressionParameter,
+  captureExpressionParameters,
+  computeExpressionLayer,
+  createExpression,
+  deleteExpression,
+  duplicateExpression,
+  expressionParameterLabel,
+  expressionToFields,
+  fieldsToExpression,
+  getExpressionReferences,
+  listExpressionParameterRows,
+  removeExpressionParameter,
+  setExpressionParameter,
+  updateExpression,
+  validateExpressionFields,
+} from './character/expressionOps';
+export type {
+  CaptureExpressionResult,
+  CreateExpressionOptions,
+  DeleteExpressionSuccess,
+  ExpressionFields,
+  ExpressionMode,
+  ExpressionOpFailure,
+  ExpressionOpResult,
+  ExpressionParameterRow,
+  ExpressionReferenceItem,
+  ExpressionReferenceSummary,
+  ExpressionValidation,
+  UpdateExpressionSuccess,
+} from './character/expressionOps';
 
 export {
   buildModelPackage,

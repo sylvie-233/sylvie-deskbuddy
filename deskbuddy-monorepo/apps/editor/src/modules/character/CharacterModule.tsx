@@ -4,6 +4,8 @@ import { useEffect, useMemo } from 'react';
 import type { CharacterWarpBounds } from '@deskbuddy/types';
 import {
   addVertexToMesh,
+  captureExpressionParameters,
+  createExpression,
   createRotationDeformer,
   createWarpDeformer,
   deleteMotionKey,
@@ -30,6 +32,7 @@ import KeyformPanel from './panels/KeyformPanel';
 import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
+import ExpressionPropertiesCard from './panels/ExpressionPropertiesCard';
 import ModelExportPanel from './panels/ModelExportPanel';
 import MotionPanel from './panels/MotionPanel';
 import MotionPropertiesCard from './panels/MotionPropertiesCard';
@@ -95,14 +98,46 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   }
 
   if (section === 'expression') {
+    const handleCreateExpression = () => {
+      const latestModel = useEditorStore.getState().project.characterModel;
+      const captured = captureExpressionParameters(
+        latestModel.document,
+        useCharacterUiStore.getState().parameterValues,
+      );
+      const result = createExpression(
+        latestModel,
+        captured.ok ? { parameters: captured.parameters } : {},
+      );
+      if (!result.ok) {
+        window.alert(result.error);
+        return;
+      }
+      useEditorStore
+        .getState()
+        .updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+      select({ kind: 'expression', id: result.expression.id });
+      setPreviewExpressionId(result.expression.id);
+      setMotionPlaying(false);
+      setPreviewMode('idle');
+    };
     return (
       <div className="char-sidebar">
         <div className="char-card">
           <div className="char-card__head">
             <h3 className="char-card__title">表情 ({document.expressions.length})</h3>
+            <div className="char-card__actions">
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={handleCreateExpression}
+                title="从当前参数滑杆值新建表情（无覆盖时使用首个参数默认值）"
+              >
+                新建表情
+              </button>
+            </div>
           </div>
           {document.expressions.length === 0 ? (
-            <p className="char-muted">尚无表情。后续阶段支持创建表情预设（override / add 参数混合）与情绪映射。</p>
+            <p className="char-muted">尚无表情。点击「新建表情」创建预设（override / add 混合），或先在参数滑杆调整后新建以捕获当前取值。</p>
           ) : (
             <ul className="char-list">
               {document.expressions.map((expression) => {
@@ -958,6 +993,9 @@ export default function CharacterModule() {
             <ParameterPropertiesCard />
           ) : null}
           {section === 'motion' && activeMotion ? <MotionPropertiesCard /> : null}
+          {section === 'expression' && selection.kind === 'expression' ? (
+            <ExpressionPropertiesCard />
+          ) : null}
           {section === 'export' ? <ModelExportPanel /> : null}
           {section !== 'export' ? <ParameterSliders /> : null}
         </aside>
