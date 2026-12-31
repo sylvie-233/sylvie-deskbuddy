@@ -158,6 +158,7 @@ export class PlaceholderCharacter {
   private speaking = false;
   private mouthOpenness = 0;
   private listening = false;
+  private visibleState = true;
   private destroyed = false;
 
   constructor(scene: Phaser.Scene, options: PlaceholderCharacterOptions) {
@@ -268,10 +269,15 @@ export class PlaceholderCharacter {
     this.listeningIcon.setVisible(next);
   }
 
+  get visible(): boolean {
+    return this.visibleState;
+  }
+
   setVisible(visible: boolean): void {
     if (this.destroyed) return;
-    this.root.setVisible(visible);
-    this.shadow.setVisible(visible);
+    this.visibleState = Boolean(visible);
+    this.root.setVisible(this.visibleState);
+    this.shadow.setVisible(this.visibleState);
   }
 
   /** 恢复中立姿态（并清除眨眼状态），用于动作开始/结束以及待机循环重启 */

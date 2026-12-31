@@ -489,6 +489,7 @@ describe('PetScene 角色模型接入', () => {
     expect(internal.modelRuntime?.parameters.arm).toBeCloseTo(0.5);
     expect(events[0]).toMatchObject({ type: 'effect', effect: 'sparkle' });
     expect(internal.effects?.playCalls[0]?.name).toBe('sparkle');
+    expect(scene.getCharacterModelDebugState().lastEffect).toBe('sparkle');
 
     // 模型动作按自身 durationMs（1000ms）结束，而不是调用方/占位动作时长
     scene.update(0, 500);
@@ -622,6 +623,44 @@ describe('PetScene 角色模型接入', () => {
     expect(scene.currentAction).toBe('wave');
     expect(scene.isActionActive).toBe(true);
     expect(internal.character?.visible).toBe(true);
+    scene.destroyScene();
+    warn.mockRestore();
+  });
+
+  it('调试快照反映模型状态、网格数、动作与参数', async () => {
+    const { scene } = createScene();
+    const loading = scene.getCharacterModelDebugState();
+    expect(loading.status).toBe('loading');
+    expect(loading.modelId).toBe('scene_demo');
+    await flushAsync();
+
+    const ready = scene.getCharacterModelDebugState();
+    expect(ready.status).toBe('ready');
+    expect(ready.meshCount).toBe(1);
+    expect(ready.placeholderVisible).toBe(false);
+    expect(ready.parameters?.arm).toBeCloseTo(0, 3);
+    expect(ready.error).toBeNull();
+
+    scene.playAction('look_around');
+    const playing = scene.getCharacterModelDebugState();
+    expect(playing.currentAction).toBe('look_around');
+    expect(playing.isActionActive).toBe(true);
+    scene.destroyScene();
+  });
+
+  it('加载失败时调试快照标记为 fallback 并带错误原因', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failingLoader = async (): Promise<HTMLCanvasElement> => {
+      throw new Error('decode failed');
+    };
+    const { scene } = createScene({ imageLoader: failingLoader });
+    await flushAsync();
+    const state = scene.getCharacterModelDebugState();
+    expect(state.status).toBe('fallback');
+    expect(state.meshCount).toBe(0);
+    expect(state.placeholderVisible).toBe(true);
+    expect(state.parameters).toBeNull();
+    expect(state.error).toContain('decode failed');
     scene.destroyScene();
     warn.mockRestore();
   });

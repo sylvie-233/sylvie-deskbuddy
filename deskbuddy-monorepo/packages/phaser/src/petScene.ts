@@ -116,6 +116,22 @@ export interface PetCharacterModelOptions {
   images: Record<string, string>;
 }
 
+/** 角色模型调试快照（只读诊断，供调试与 E2E 断言） */
+export interface PetCharacterModelDebugState {
+  status: 'none' | 'loading' | 'ready' | 'fallback';
+  modelId: string | null;
+  meshCount: number;
+  currentAction: string | null;
+  isActionActive: boolean;
+  speaking: boolean;
+  placeholderVisible: boolean;
+  parameters: Record<string, number> | null;
+  /** 运行时初始化失败原因（status=fallback 时有值） */
+  error: string | null;
+  /** 最近一次播放的特效名（用于确认模型动作事件触发特效） */
+  lastEffect: string | null;
+}
+
 /** PetScene 构造参数 */
 export interface PetSceneOptions {
   width?: number;
@@ -210,6 +226,8 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private modelRuntime: CharacterModelRuntime | null = null;
   private modelSetupToken = 0;
   private modelFailed = false;
+  private modelError: string | null = null;
+  private lastEffectName: string | null = null;
   private readonly atlasAnimationMap = new Map<string, string>();
   private hitZone: Phaser.GameObjects.Zone | null = null;
   private canvasElement: HTMLCanvasElement | null = null;
@@ -298,6 +316,28 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
 
   get isActionActive(): boolean {
     return this.actionActive;
+  }
+
+  /** 角色模型运行时状态快照（只读，不修改任何状态；供调试与 E2E） */
+  getCharacterModelDebugState(): PetCharacterModelDebugState {
+    const options = this.characterModelOptions;
+    const runtime = this.modelRuntime;
+    let status: PetCharacterModelDebugState['status'] = 'none';
+    if (options) {
+      status = runtime ? 'ready' : this.modelFailed ? 'fallback' : 'loading';
+    }
+    return {
+      status,
+      modelId: options?.document.modelId ?? null,
+      meshCount: runtime?.meshCount ?? 0,
+      currentAction: this.currentAction,
+      isActionActive: this.isActionActive,
+      speaking: this.currentSpeaking,
+      placeholderVisible: this.character?.visible ?? false,
+      parameters: runtime ? { ...runtime.parameters } : null,
+      error: this.modelError,
+      lastEffect: this.lastEffectName,
+    };
   }
 
   get currentAction(): string | null {
@@ -492,6 +532,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
       return;
     }
     this.markActivity();
+    this.lastEffectName = effectName;
     this.effects?.play(effectName, opts ?? {});
   }
 
@@ -659,6 +700,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     const options = this.characterModelOptions;
     if (!options) return;
     const token = ++this.modelSetupToken;
+    this.modelError = null;
     try {
       const runtime = await CharacterModelRuntime.create({
         scene: this,
@@ -670,6 +712,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
         onEvent: (event) => {
           if (this.sceneDestroyed) return;
           if (event.type === 'effect') {
+            this.lastEffectName = event.effect;
             this.effects?.play(event.effect, {});
           }
           try {
@@ -684,6 +727,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
         return;
       }
       this.modelRuntime = runtime;
+      this.modelError = null;
       this.stopIdleLoop();
       this.stopSpeakingTimerOnly();
       this.cancelAction();
@@ -700,6 +744,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     } catch (error) {
       if (this.sceneDestroyed || token !== this.modelSetupToken) return;
       this.modelFailed = true;
+      this.modelError = error instanceof Error ? error.message : String(error);
       // 若异常发生在模型运行时已赋值之后，先销毁并恢复占位层，避免留下半初始化的混合状态
       if (this.modelRuntime) {
         try {
