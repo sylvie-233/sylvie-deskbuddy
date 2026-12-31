@@ -11,9 +11,9 @@
 - `deskbuddy-monorepo/`（pnpm workspace + Turborepo）：
   - `apps/desktop`：Electron Forge 8 + Vite 8 + React 19 + Phaser 4 桌面端（宠物窗 / 聊天窗 / 设置窗）；
   - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；
-  - `apps/desktop/config/`：内置演出配置（`performance-pool.json`、`line-templates.json`、`performance/tuning.json`），也是编辑器导出的目标路径；
-  - `apps/desktop/assets/`：应用图标与托盘图标；`apps/desktop/scripts/`：`e2e-smoke.mjs`、`generate-icons.mjs`；
-  - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集）；
+  - `apps/desktop/config/`：内置演出配置（`performance-pool.json`、`line-templates.json`、`performance/tuning.json`），也是编辑器导出的目标路径；`config/demo-model/` 为示例角色模型包（`model.json` + 5 张占位 PNG，由 `scripts/generate-demo-model.mjs` 生成）；
+  - `apps/desktop/assets/`：应用图标与托盘图标；`apps/desktop/scripts/`：`e2e-smoke.mjs`、`generate-icons.mjs`、`generate-demo-model.mjs`；
+  - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集、角色模型包）；
   - `packages/core`：**纯领域逻辑**（可被编辑器复用）：状态机、心情、关系、演出编排、配置校验与解析、路径安全、文件过滤、设置归一化；
   - `packages/agent-host`：Agent Harness：插件注册表、工具路由、上下文装配、系统提示词、会话轨迹与确认管理；
   - `packages/llm`：OpenAI 兼容 Chat Completions 客户端（流式解析、Function Calling、统一错误）；
@@ -83,6 +83,7 @@ pnpm format              # prettier --write
 ### `packages/core`（纯领域逻辑，零 Electron/Node 依赖）
 
 - `stateMachine.ts` / `eventBus.ts`：角色状态机与事件总线；
+- `character/*`：角色模型包契约校验与上限（`modelValidation.ts`、`limits.ts`）、关键形与 mesh warp/rotation 变形器求值（`keyform.ts`、`pose.ts`）、参数混合/动作/表情/口型/物理与纯逻辑运行时（`characterRuntime.ts`、`motionMixer.ts`、`expressionMixer.ts`、`mouth.ts`、`physics.ts`、`standardParameters.ts`）；`actionCatalog.ts` 合并内置 26 动作与模型 Motion 动作，供演出校验、工具与系统提示词复用；
 - `moodModel.ts` / `bondModel.ts`：内在心情（喜怒哀乐 + 强度、惯性、衰减平复）与长期关系/熟悉度阶段（陌生 → 熟悉 → 信赖 → 亲近）；
 - `performancePool.ts` / `lineBank.ts` / `assetFallback.ts` / `mapping.ts`：候选池筛选与加权抽取（事件 × 心情 × 关系阶段、冷却去重、优先级）、台词模板渲染（占位符 `{name}` `{count}` `{query}` `{fileName}`，`KNOWN_PLACEHOLDERS`）、素材回退链（默认 `{kind}:{mood}:{name}` → `{kind}:neutral:{name}` → `{kind}:idle`）、动作/情绪/特效映射；
 - `performanceDirector.ts`：演出段落导演（阶段节拍、优先级抢占/中断、台词延迟、收尾回落）；
@@ -131,9 +132,10 @@ pnpm format              # prettier --write
 
 ### `packages/phaser`
 
-- `petGame.ts`：`createPetGame({ parent, scale, placeholderOnly, atlas })` 创建 Phaser 4 游戏并返回句柄（销毁/更新方法）；
-- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/唱歌/拍手/思考/害羞/生气/哭/吃东西/敬礼/打喷嚏/摆造型/翻跟头/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow、singing→sing、clapping→clap、flip→backflip 等；说话口型：`setSpeaking(true)` 启动多档开合帧循环（`SPEAKING_MOUTH_FRAMES` 8 帧，每帧不同开合度与时长），经 `PlaceholderCharacter.setMouthOpenness(0..1)` 覆盖情绪嘴型（开心/兴奋表情下也会张嘴），`setSpeaking(false)` 归零并清理定时器，重复 `setSpeaking(true)` 不重建计时器；
-- `petController.ts`：动作/表情切换与素材回退；订阅 `pet:perform` 直接表演（清空脚本与定时器、设置情绪、播放特效与动作，支持 `durationMs` 与动作别名）；
+- `characterModelRuntime.ts`：`CharacterModelRuntime` 用 Phaser 4.3 `Mesh2D` 渲染模型分层网格（zIndex→depth、opacity、normal/add/multiply/screen 混合、`flipV` 默认 true、要求 WebGL 渲染器），创建/释放 dataURL 纹理，驱动 `CharacterModelRuntimeCore` 参数求值；
+- `petGame.ts`：`createPetGame({ parent, scale, placeholderOnly, atlas, characterModel })` 创建 Phaser 4 游戏并返回句柄（销毁/更新方法）；
+- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）、图集渲染与角色模型渲染（模型校验/图片加载/运行时初始化失败时清理模型运行时并回退程序化角色，保留待播动作与说话口型循环）；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/唱歌/拍手/思考/害羞/生气/哭/吃东西/敬礼/打喷嚏/摆造型/翻跟头/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow、singing→sing、clapping→clap、flip→backflip 等；说话口型：`setSpeaking(true)` 启动多档开合帧循环（`SPEAKING_MOUTH_FRAMES` 8 帧，每帧不同开合度与时长），经 `PlaceholderCharacter.setMouthOpenness(0..1)` 覆盖情绪嘴型（开心/兴奋表情下也会张嘴），`setSpeaking(false)` 归零并清理定时器，重复 `setSpeaking(true)` 不重建计时器；`getCharacterModelDebugState()` 返回模型状态/网格数/当前动作/参数快照/错误与最近特效，供调试与 E2E 采样；
+- `petController.ts`：动作/表情切换与素材回退；订阅 `pet:perform` 直接表演（清空脚本与定时器、设置情绪、播放特效与动作，支持 `durationMs` 与动作别名）；无可用候选的阶段空回落（`fallback-*` 的 idle 动作）只保留表情/特效/台词节拍，不打断正在播放的模型自定义动作；
 - `performanceRuntime.ts`：把 `@deskbuddy/core` 的演出导演接到 Phaser 场景与 React 回调（阶段节拍、气泡台词、情绪/关系更新）。
 
 ### `packages/react`
@@ -160,6 +162,7 @@ pnpm format              # prettier --write
 - `src/main/tray.ts`：托盘菜单（显示/隐藏、打开聊天、设置、退出）；
 - `src/main/shortcut.ts`：`ShortcutManager` 注册全局快捷键，`apply(chat, voice)` 同时管理切换聊天窗（`settings.pet.shortcut`）与语音输入（`settings.speech.voiceShortcut`，默认 `Alt+V`，留空禁用，相同则跳过语音），注册失败仅警告；`paths.ts` 中 `DEFAULT_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+D'`，`resolveVoiceShortcutAccelerator` 解析语音快捷键；
 - `src/main/security.ts`：CSP、导航/新窗口拦截、渲染入口信任策略；
+- `src/main/characterModel.ts` / `characterModelLoader.ts`：读取并校验角色模型包，目录优先级 `DESKBUDDY_MODEL_DIR` → `userData/models` → 打包 `resourcesPath/config/models` → 开发 `config/models` → cwd → `apps/desktop/config/models`；校验/读图失败返回 `status: 'invalid'`（`document: null` + errors），供 `agent:get-character-model` / `agent:reload-character-model` 与 `character:model-updated` 广播使用；
 - `src/main/atlasAssets.ts`：读取并校验图集，供 `agent:get-atlas-assets` 返回 `AtlasAssetsPayload`（含 image data URL、`loadedFrom`、errors/warnings）；目录优先级：`DESKBUDDY_ATLAS_DIR` → `userData/atlases`（含 `atlas.json`）→ 打包 `resourcesPath/atlases` → 开发 `app.getAppPath()/src/renderer/phaser/assets/atlases`；校验用 `validateAtlasDocument` + `validateAtlasAgainstConfig`，图片需在目录内且 ≤20MB；配置重载/调参变更后清缓存；
 - `src/main/ipc.ts`：所有 IPC handler（sender 校验、pendingConfirms、记住上传确认后持久化并广播设置）；
 - `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
@@ -218,15 +221,15 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 79 个测试文件 / **1335 项** Vitest 测试：
-  - `packages/core`：230（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本工具等）；
-  - `apps/editor`（`@deskbuddy/editor`）：339（编辑器模型/校验/导出、演出模拟与 core 口径一致性、导出辅助等）；
+- 全仓 88 个测试文件 / **1467 项** Vitest 测试：
+  - `packages/core`：302（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录等）；
+  - `apps/editor`（`@deskbuddy/editor`）：342（编辑器模型/校验/导出、演出模拟与 core 口径一致性、模型自定义动作、导出辅助等）；
   - `packages/react`：82（气泡自动过期与 pinned、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
-  - `packages/phaser`：75（PetController 直接表演、表现运行时、图集 idle 与新动作占位键与场景工具、全部程序化动作冒烟、说话口型多档帧循环）；
-  - `packages/agent-host`：96（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、ConfirmManager、trace、schema）；
-  - `plugins/*`：164（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
-  - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
-- `apps/desktop` 无单元测试；`apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
+  - `packages/phaser`：104（PetController 直接表演与空回落保护、表现运行时、图集 idle 与新动作占位键与场景工具、程序化动作冒烟、说话口型、Mesh2D 角色模型运行时与回退/调试快照）；
+  - `packages/agent-host`：98（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、模型动作目录提示词、ConfirmManager、trace、schema）；
+  - `plugins/*`：165（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
+  - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；`apps/desktop`：25（角色模型加载/缓存与示例模型包校验）；
+- `apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、角色模型加载/待机呼吸眨眼/自定义 `look_around` 动作（`set_pet_state` 工具触发头转、张嘴、`sparkle` 特效与回待机）/损坏模型回退与截图、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
 
 ## 代码约定
 
@@ -243,9 +246,9 @@ pnpm format              # prettier --write
 
 - 语音：ASR/TTS 支持浏览器 Web Speech、DeepSeek 云端语音（`/v1/tools/tts`、`/v1/tools/asr`，复用模型 API Key，可在语音设置切换提供方/音色/Base URL）与 mock；`openai-compatible` 旧值仍可解析但视为 `web-speech`；DeepSeek 语音合成不支持语速/音调调节（仅本地音量生效），语音识别为整段录音后转写（单次最长 120 秒、≤8 MiB）；真实麦克风/系统语音与云端语音未自动化测试（E2E 不启用真实语音）；全局快捷键默认 `Alt+V`（Windows 无法注册裸 Alt；对话窗内仍支持长按 Alt 说话，松开发送；全局快捷键按一次开始、再按一次结束并转写发送）；
 - 系统集成：开机自启动（`app.setLoginItemSettings`）与全局快捷键的实际注册效果因平台/环境未自动化覆盖；默认快捷键配置见 `DEFAULT_PET_DISPLAY.shortcut`，注册失败仅警告；
-- 桌面端无单元测试；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 339 项单测）；
+- 桌面端单元测试覆盖角色模型加载与示例模型包（25 项）；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 342 项单测）；
 - 编辑器导出通过浏览器逐个下载文件（JSON 与 PNG 图集），无 WebP 导出、文件夹/ZIP 打包导出；`asset-mapping.json` 已导出但桌面主进程尚未消费；分层变形为 P2 预留字段，未实现变形编辑；
-- 角色素材：仓库未内置正式图集与立绘，默认使用 Phaser 程序化占位角色；放入符合 `atlas.json` 契约的图集（`DESKBUDDY_ATLAS_DIR`、`userData/atlases` 或图集目录）后自动启用；
+- 角色素材：仓库未内置正式图集与立绘，默认使用 Phaser 程序化占位角色；放入符合 `atlas.json` 契约的图集（`DESKBUDDY_ATLAS_DIR`、`userData/atlases` 或图集目录）后自动启用；`apps/desktop/config/demo-model/` 为演示用示例模型包，复制到 `userData/models/` 或设置 `DESKBUDDY_MODEL_DIR` 后加载（E2E 会复制到临时 userData），模型生效时优先于图集/占位角色；
 - 未实现云同步、遥测、多语言（界面与提示词为简体中文）。
 
 ## 重要文档
