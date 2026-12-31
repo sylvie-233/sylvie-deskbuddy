@@ -12,9 +12,11 @@
   "scripts": {
     "dev": "pnpm --filter @deskbuddy/desktop start",
     "dev:editor": "pnpm --filter @deskbuddy/editor dev",
+    "dev:slides": "pnpm --filter @deskbuddy/slides dev",
     "build": "turbo run build",
     "build:desktop": "pnpm --filter @deskbuddy/desktop package",
     "build:editor": "pnpm --filter @deskbuddy/editor build",
+    "build:slides": "pnpm --filter @deskbuddy/slides build",
     "make": "pnpm --filter @deskbuddy/desktop make",
     "test": "turbo run test",
     "test:e2e": "pnpm --filter @deskbuddy/desktop test:e2e",

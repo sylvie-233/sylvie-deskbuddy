@@ -11,6 +11,7 @@
 - `deskbuddy-monorepo/`（pnpm workspace + Turborepo）：
   - `apps/desktop`：Electron Forge 8 + Vite 8 + React 19 + Phaser 4 桌面端（宠物窗 / 聊天窗 / 设置窗）；
   - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；
+  - `demos/slidev`：Slidev 产品演示幻灯片（5 页，`slides.md` + `public/screenshots/`），不属于桌面运行时；
   - `apps/desktop/config/`：内置演出配置（`performance-pool.json`、`line-templates.json`、`performance/tuning.json`），也是编辑器导出的目标路径；`config/demo-model/` 为示例角色模型包（`model.json` + 5 张占位 PNG，由 `scripts/generate-demo-model.mjs` 生成）；
   - `apps/desktop/assets/`：应用图标与托盘图标；`apps/desktop/scripts/`：`e2e-smoke.mjs`、`generate-icons.mjs`、`generate-demo-model.mjs`；
   - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集、角色模型包、MCP 服务器配置与状态）；
@@ -42,12 +43,14 @@
 pnpm install
 pnpm dev                 # 启动桌面端（electron-forge start）
 pnpm dev:editor          # 启动编辑器 Next.js dev（端口 5180）
+pnpm dev:slides          # 启动 Slidev 产品演示（demos/slidev）
 pnpm typecheck           # 全仓 tsc --noEmit（turbo）
 pnpm test                # 全仓 vitest（turbo）
 pnpm lint                # 全仓 ESLint（--max-warnings 0）
 pnpm build               # turbo build：desktop package + editor next build
 pnpm build:desktop       # electron-forge package → apps/desktop/out/Sylvie DeskBuddy-win32-x64
 pnpm build:editor        # 编辑器生产构建
+pnpm build:slides        # Slidev 演示静态构建（demos/slidev/dist）
 pnpm test:e2e            # Electron Playwright 冒烟（mock LLM，需先打包）
 pnpm make                # NSIS 中文安装包
 pnpm clean               # turbo clean
