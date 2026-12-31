@@ -156,7 +156,7 @@ export class PlaceholderCharacter {
   private emotionValue: PetEmotion = 'neutral';
   private blink = false;
   private speaking = false;
-  private mouthOpen = false;
+  private mouthOpenness = 0;
   private listening = false;
   private destroyed = false;
 
@@ -239,17 +239,24 @@ export class PlaceholderCharacter {
   setSpeaking(speaking: boolean): void {
     if (this.destroyed) return;
     const next = Boolean(speaking);
-    if (!next) this.mouthOpen = false;
+    if (!next) this.mouthOpenness = 0;
     if (this.speaking === next && next) return;
     this.speaking = next;
     this.redrawFace();
   }
 
+  /** 兼容旧接口：开口为 1、闭合为 0 */
   setMouthOpen(open: boolean): void {
+    this.setMouthOpenness(open ? 1 : 0);
+  }
+
+  /** 设置说话时的嘴部开合度（0 闭合 ~ 1 最大张开），便于形成明显的口型动画 */
+  setMouthOpenness(openness: number): void {
     if (this.destroyed) return;
-    const next = Boolean(open);
-    if (this.mouthOpen === next) return;
-    this.mouthOpen = next;
+    const clamped = Number.isFinite(openness) ? Math.min(1, Math.max(0, openness)) : 0;
+    const next = Math.round(clamped * 100) / 100;
+    if (this.mouthOpenness === next) return;
+    this.mouthOpenness = next;
     this.redrawFace();
   }
 
@@ -460,7 +467,7 @@ export class PlaceholderCharacter {
     if (this.blink) {
       this.drawBlush(g, emotion);
       this.drawClosedEyes(g);
-      this.drawMouth(g, emotion, false);
+      this.drawMouth(g, emotion, this.speaking, this.mouthOpenness);
       this.drawExpressionExtras(g, emotion);
       return;
     }
@@ -468,7 +475,7 @@ export class PlaceholderCharacter {
     this.drawBlush(g, emotion);
     this.drawBrows(g, emotion);
     this.drawEyes(g, emotion);
-    this.drawMouth(g, emotion, this.speaking && this.mouthOpen);
+    this.drawMouth(g, emotion, this.speaking, this.mouthOpenness);
     this.drawExpressionExtras(g, emotion);
   }
 
@@ -667,10 +674,16 @@ export class PlaceholderCharacter {
     }
   }
 
-  private drawMouth(g: Phaser.GameObjects.Graphics, emotion: PetEmotion, talking: boolean): void {
+  private drawMouth(
+    g: Phaser.GameObjects.Graphics,
+    emotion: PetEmotion,
+    talking: boolean,
+    openness: number,
+  ): void {
     const p = PLACEHOLDER_PALETTE;
     if (talking) {
-      this.drawOpenMouth(g, 22, 15);
+      // 说话口型优先于表情：即使开心/兴奋原本就是张嘴，也要在闭合与张开之间产生明显变化
+      this.drawSpeakingMouth(g, openness);
       return;
     }
     switch (emotion) {
@@ -740,6 +753,32 @@ export class PlaceholderCharacter {
         g.strokePath();
         break;
     }
+  }
+
+  /** 说话中的嘴部：开合度接近 0 时是一条闭合的嘴线，张开时呈椭圆并露出舌头 */
+  private drawSpeakingMouth(g: Phaser.GameObjects.Graphics, openness: number): void {
+    const p = PLACEHOLDER_PALETTE;
+    if (openness <= 0.08) {
+      g.lineStyle(4.2, p.mouth, 1);
+      g.beginPath();
+      g.moveTo(-10, 40);
+      g.lineTo(10, 40);
+      g.strokePath();
+      return;
+    }
+    const width = 16 + 22 * openness;
+    const height = 6 + 18 * openness;
+    g.fillStyle(p.mouth, 0.96);
+    g.fillEllipse(0, 40, width, height);
+    if (openness >= 0.3) {
+      g.fillStyle(p.tongue, 0.95);
+      g.fillEllipse(0, 40 + height * 0.26, width * 0.56, height * 0.42);
+    }
+    // 上唇高光，让大张口时层次更明显
+    g.lineStyle(2, p.face, 0.35);
+    g.beginPath();
+    g.arc(0, 40 - height * 0.32, width * 0.34, Math.PI * 1.15, Math.PI * 1.85);
+    g.strokePath();
   }
 
   private drawOpenMouth(g: Phaser.GameObjects.Graphics, width: number, height: number): void {

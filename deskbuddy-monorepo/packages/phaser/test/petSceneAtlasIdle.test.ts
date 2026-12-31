@@ -258,6 +258,8 @@ vi.mock('../src/placeholderScene', () => {
     emotion = 'neutral';
     blink = false;
     speaking = false;
+    mouthOpenness = 0;
+    mouthOpennessCalls: number[] = [];
     listening = false;
     resetPoseCount = 0;
 
@@ -286,8 +288,13 @@ vi.mock('../src/placeholderScene', () => {
       this.blink = blink;
     }
 
-    setMouthOpen(): void {
-      // 测试不关心口型细节
+    setMouthOpen(open: boolean): void {
+      this.setMouthOpenness(open ? 1 : 0);
+    }
+
+    setMouthOpenness(openness: number): void {
+      this.mouthOpenness = openness;
+      this.mouthOpennessCalls.push(openness);
     }
 
     resetPose(): void {
@@ -334,6 +341,9 @@ interface FakeSpriteView {
 interface FakeCharacterView {
   visible: boolean;
   resetPoseCount: number;
+  speaking: boolean;
+  mouthOpenness: number;
+  mouthOpennessCalls: number[];
 }
 
 interface FakeTimerView {
@@ -355,6 +365,7 @@ interface PetSceneInternals {
   readonly atlasAnimationMap: Map<string, string>;
   readonly atlasSprite: FakeSpriteView | null;
   readonly character: FakeCharacterView | null;
+  readonly speakingTimer: FakeTimerView | null;
   readonly idleActive: boolean;
   readonly lowFrequency: boolean;
   readonly textures: { addFrames(key: string, frameNames: string[]): void };
@@ -643,6 +654,80 @@ describe('PetScene: 图集 idle 待机与程序化回退', () => {
       (timer) => timer.delay >= 2600 && timer.delay <= 4200,
     );
     expect(normalHint).toBeDefined();
+
+    scene.destroyScene();
+  });
+});
+
+describe('PetScene: 说话口型动画', () => {
+  function createPlaceholderScene(): { scene: PetScene; internal: PetSceneInternals } {
+    const scene = new PetScene({ bus: null, placeholderOnly: true, idleLowFrequencyMs: 60000 });
+    const internal = scene as unknown as PetSceneInternals;
+    scene.preload();
+    scene.create();
+    return { scene, internal };
+  }
+
+  it('开始说话立即张嘴，并按节奏在张开与闭合档位间循环变化', () => {
+    const { scene, internal } = createPlaceholderScene();
+    const character = internal.character;
+    expect(character).not.toBeNull();
+
+    scene.setSpeaking(true);
+    expect(character?.speaking).toBe(true);
+    expect(character?.mouthOpenness).toBe(1);
+    expect(internal.speakingTimer).not.toBeNull();
+    expect(internal.speakingTimer?.delay).toBe(120);
+
+    // 依次触发连续的口型节拍：每次开合度都应发生变化，且出现明显闭合的小档位
+    const seen = [character?.mouthOpenness ?? -1];
+    for (let i = 0; i < 6; i += 1) {
+      const current = internal.speakingTimer;
+      expect(current).not.toBeNull();
+      current?.fire();
+      expect(current?.removed).toBe(false);
+      expect(internal.speakingTimer).not.toBe(current);
+      seen.push(character?.mouthOpenness ?? -1);
+    }
+    expect(new Set(seen).size).toBeGreaterThanOrEqual(5);
+    expect(Math.min(...seen)).toBeLessThanOrEqual(0.2);
+    expect(Math.max(...seen)).toBeGreaterThanOrEqual(0.9);
+    for (let i = 1; i < seen.length; i += 1) {
+      expect(seen[i]).not.toBe(seen[i - 1]);
+    }
+
+    const pending = internal.speakingTimer;
+    expect(pending).not.toBeNull();
+    scene.setSpeaking(false);
+    expect(character?.speaking).toBe(false);
+    expect(character?.mouthOpenness).toBe(0);
+    expect(internal.speakingTimer).toBeNull();
+    expect(pending?.removed).toBe(true);
+    // 停止后残留的计时器即使被触发也不会再改变口型
+    pending?.fire();
+    expect(character?.mouthOpenness).toBe(0);
+
+    scene.destroyScene();
+  });
+
+  it('重复调用 setSpeaking(true) 不叠加计时器，停止后继续说话可重新开始口型循环', () => {
+    const { scene, internal } = createPlaceholderScene();
+    const character = internal.character;
+
+    scene.setSpeaking(true);
+    const first = internal.speakingTimer;
+    expect(first).not.toBeNull();
+    scene.setSpeaking(true);
+    expect(internal.speakingTimer).toBe(first);
+    expect(first?.removed).toBe(false);
+
+    scene.setSpeaking(false);
+    expect(internal.speakingTimer).toBeNull();
+
+    scene.setSpeaking(true);
+    expect(character?.speaking).toBe(true);
+    expect(character?.mouthOpenness).toBe(1);
+    expect(internal.speakingTimer).not.toBeNull();
 
     scene.destroyScene();
   });

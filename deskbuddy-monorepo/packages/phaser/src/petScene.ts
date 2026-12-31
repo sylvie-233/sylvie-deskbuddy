@@ -40,7 +40,20 @@ export const DRAG_THRESHOLD_PX = 4;
 const CLICK_BLINK_DURATION_MS = 320;
 const MIN_ACTION_DURATION_MS = 80;
 const MAX_ACTION_DURATION_MS = 15000;
-const SPEAKING_TICK_MS = 140;
+/**
+ * 说话口型序列：开合度有明显大小变化，间隔略有节奏差异，
+ * 避免固定 140ms 开关切换显得机械或“嘴不动”。
+ */
+const SPEAKING_MOUTH_FRAMES: ReadonlyArray<{ openness: number; durationMs: number }> = [
+  { openness: 1, durationMs: 120 },
+  { openness: 0.28, durationMs: 95 },
+  { openness: 0.78, durationMs: 115 },
+  { openness: 0.12, durationMs: 90 },
+  { openness: 0.92, durationMs: 110 },
+  { openness: 0.42, durationMs: 100 },
+  { openness: 0.68, durationMs: 105 },
+  { openness: 0.2, durationMs: 95 },
+];
 const BLINK_CLOSE_MS = 120;
 const MAX_PENDING_EFFECTS = 8;
 const PET_EMOTION_SET = new Set<string>(PET_EMOTIONS);
@@ -182,7 +195,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private currentEmotion: PetEmotion = 'neutral';
   private currentListening = false;
   private currentSpeaking = false;
-  private mouthOpen = false;
+  private speakingFrameIndex = 0;
   private speakingTimer: Phaser.Time.TimerEvent | null = null;
 
   private lowFrequency = false;
@@ -451,7 +464,8 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     this.markActivity();
     this.currentSpeaking = next;
     if (next) {
-      this.startSpeakingLoop();
+      // 已在说话时保持当前口型节拍，避免重复事件导致口型频繁从头开始
+      if (!this.speakingTimer) this.startSpeakingLoop();
     } else {
       this.stopSpeakingAnimation();
     }
@@ -947,18 +961,20 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     if (this.sceneDestroyed || !this.currentSpeaking) return;
     this.stopSpeakingTimerOnly();
     this.character?.setSpeaking(true);
-    this.mouthOpen = true;
-    this.character?.setMouthOpen(true);
-    this.scheduleSpeakingTick();
+    this.speakingFrameIndex = 0;
+    const first = SPEAKING_MOUTH_FRAMES[0];
+    this.character?.setMouthOpenness?.(first?.openness ?? 1);
+    this.scheduleSpeakingTick(first?.durationMs ?? 120);
   }
 
-  private scheduleSpeakingTick(): void {
-    this.speakingTimer = this.time.delayedCall(SPEAKING_TICK_MS, () => {
+  private scheduleSpeakingTick(delayMs: number): void {
+    this.speakingTimer = this.time.delayedCall(delayMs, () => {
       this.speakingTimer = null;
       if (this.sceneDestroyed || !this.currentSpeaking) return;
-      this.mouthOpen = !this.mouthOpen;
-      this.character?.setMouthOpen(this.mouthOpen);
-      this.scheduleSpeakingTick();
+      this.speakingFrameIndex = (this.speakingFrameIndex + 1) % SPEAKING_MOUTH_FRAMES.length;
+      const frame = SPEAKING_MOUTH_FRAMES[this.speakingFrameIndex];
+      this.character?.setMouthOpenness?.(frame?.openness ?? 0.5);
+      this.scheduleSpeakingTick(frame?.durationMs ?? 110);
     });
   }
 
@@ -976,9 +992,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private stopSpeakingAnimation(): void {
     this.stopSpeakingTimerOnly();
     this.currentSpeaking = false;
-    this.mouthOpen = false;
+    this.speakingFrameIndex = 0;
     this.character?.setSpeaking(false);
-    this.character?.setMouthOpen(false);
+    this.character?.setMouthOpenness?.(0);
   }
 
   private showProceduralCharacter(): void {
