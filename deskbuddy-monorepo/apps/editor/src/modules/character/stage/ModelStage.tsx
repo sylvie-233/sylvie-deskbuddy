@@ -31,6 +31,7 @@ import {
   getDeformerDescendantIds,
   getDeformerImpactedMeshIds,
   modelToScreen,
+  resolveActionExpressionAt,
   resolvePreviewParameters,
   resolveRotationKeyformTransform,
   resolveRotationRest,
@@ -423,6 +424,7 @@ export default function ModelStage({
   const loopPreview = useCharacterUiStore((state) => state.loopPreview);
   const simulateSpeaking = useCharacterUiStore((state) => state.simulateSpeaking);
   const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
+  const previewEventNotice = useCharacterUiStore((state) => state.previewEventNotice);
   const tool = useCharacterUiStore((state) => state.tool);
   const resetView = useCharacterUiStore((state) => state.resetView);
 
@@ -538,6 +540,17 @@ export default function ModelStage({
   const expressionRef = useRef(previewExpressionId);
   expressionRef.current = previewExpressionId;
 
+  // 动作事件提示（特效/表情）自动消失
+  useEffect(() => {
+    if (!previewEventNotice) return;
+    const seq = previewEventNotice.seq;
+    const timer = window.setTimeout(() => {
+      const ui = useCharacterUiStore.getState();
+      if (ui.previewEventNotice?.seq === seq) ui.clearPreviewEventNotice();
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [previewEventNotice]);
+
   // 初始化解渲染器与尺寸监听
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -652,6 +665,21 @@ export default function ModelStage({
       if (handle) {
         const update = handle.player.update(dt);
         pose = update.pose;
+        if (update.events.length > 0) {
+          const ui = useCharacterUiStore.getState();
+          for (const event of update.events) {
+            // 待机循环中只提示特效，避免动作表情事件每轮重复闪烁
+            if (handle.mode === 'idle' && event.type !== 'effect') continue;
+            if (event.type === 'effect') {
+              ui.pushPreviewEventNotice('effect', `特效 ${event.effect}`, event.timeMs);
+            } else {
+              const expressionName =
+                state.document.expressions.find((item) => item.id === event.expressionId)?.name ||
+                event.expressionId;
+              ui.pushPreviewEventNotice('expression', `表情 ${expressionName}`, event.timeMs);
+            }
+          }
+        }
         if (handle.mode === 'motion' && handle.motionId) {
           const info = handle.player.activeActionInfo;
           const ui = useCharacterUiStore.getState();
@@ -684,6 +712,12 @@ export default function ModelStage({
           ui.motionTimeMs,
           state.parameterValues,
         );
+        const pausedMotion = state.document.motions.find(
+          (item) => item.id === state.activeMotionId,
+        );
+        const actionExpressionId = pausedMotion
+          ? resolveActionExpressionAt(pausedMotion, ui.motionTimeMs, pausedMotion.loop === true)
+          : null;
         let layer = sampled ?? resolvePreviewParameters(state.document, state.parameterValues);
         let mouth: number | null = null;
         if (state.simulateSpeaking) {
@@ -695,7 +729,7 @@ export default function ModelStage({
           state.document,
           state.compiled,
           { ...layer },
-          state.previewExpressionId,
+          actionExpressionId ?? state.previewExpressionId,
           mouth,
         );
         pose = evaluatePreviewPose(state.compiled, layer, ensurePoseBuffers());
@@ -1426,6 +1460,22 @@ export default function ModelStage({
       {imageError ? (
         <div className="char-stage__toast char-stage__toast--error" role="alert">
           {imageError}
+        </div>
+      ) : null}
+      {previewEventNotice ? (
+        <div
+          key={previewEventNotice.seq}
+          className={`char-stage__event is-${previewEventNotice.kind}`}
+          data-testid="character-stage-event"
+          role="status"
+        >
+          <span className="char-stage__event-kind">
+            {previewEventNotice.kind === 'effect' ? '特效' : '表情'}
+          </span>
+          <span className="char-stage__event-detail">{previewEventNotice.detail}</span>
+          <span className="char-stage__event-time">
+            {(previewEventNotice.timeMs / 1000).toFixed(2)}s
+          </span>
         </div>
       ) : null}
       {document.artMeshes.length === 0 && !rendererError ? (

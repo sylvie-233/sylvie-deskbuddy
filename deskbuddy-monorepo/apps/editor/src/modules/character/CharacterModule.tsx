@@ -6,6 +6,7 @@ import {
   addVertexToMesh,
   createRotationDeformer,
   createWarpDeformer,
+  deleteMotionKey,
   findDefaultDeformerKeyformIndex,
   findDefaultKeyformIndexForTarget,
   getModelActionNames,
@@ -29,9 +30,12 @@ import KeyformPanel from './panels/KeyformPanel';
 import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
+import MotionPanel from './panels/MotionPanel';
+import MotionPropertiesCard from './panels/MotionPropertiesCard';
 import ParameterPanel from './panels/ParameterPanel';
 import ParameterPropertiesCard from './panels/ParameterPropertiesCard';
 import ParameterSliders from './panels/ParameterSliders';
+import ParameterTimeline from './motions/ParameterTimeline';
 import { deleteSelectedMeshVertices } from './meshActions';
 import ModelStage, { type StageVertexMove } from './stage/ModelStage';
 
@@ -39,10 +43,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
-function formatDuration(durationMs: number): string {
-  return `${(durationMs / 1000).toFixed(2)}s`;
 }
 
 function collectParameterDefaults(document: {
@@ -66,9 +66,7 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   const select = useEditorStore((state) => state.select);
   const model = project.characterModel;
   const document = model.document;
-  const uiActiveMotionId = useCharacterUiStore((state) => state.activeMotionId);
   const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
-  const setActiveMotionId = useCharacterUiStore((state) => state.setActiveMotionId);
   const setPreviewExpressionId = useCharacterUiStore((state) => state.setPreviewExpressionId);
   const setPreviewMode = useCharacterUiStore((state) => state.setPreviewMode);
   const setMotionPlaying = useCharacterUiStore((state) => state.setMotionPlaying);
@@ -92,47 +90,7 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   }
 
   if (section === 'motion') {
-    return (
-      <div className="char-sidebar">
-        <div className="char-card">
-          <div className="char-card__head">
-            <h3 className="char-card__title">动作 ({document.motions.length})</h3>
-          </div>
-          {document.motions.length === 0 ? (
-            <p className="char-muted">尚无动作。后续阶段支持新建动作、编辑轨道关键帧与时间轴预览。</p>
-          ) : (
-            <ul className="char-list">
-              {document.motions.map((motion) => {
-                const active = uiActiveMotionId === motion.id;
-                const isIdle = document.defaults?.idleMotionId === motion.id;
-                return (
-                  <li key={motion.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
-                    <button
-                      type="button"
-                      className="char-list__row-btn"
-                      onClick={() => {
-                        select({ kind: 'motion', id: motion.id });
-                        setActiveMotionId(motion.id);
-                      }}
-                    >
-                      <span className="char-list__name">
-                        {motion.name || motion.id}
-                        <span className="char-tag">{motion.action}</span>
-                        {isIdle ? <span className="char-tag char-tag--ok">待机</span> : null}
-                      </span>
-                      <span className="char-list__meta">
-                        {formatDuration(motion.durationMs)} · {motion.tracks.length} 轨道 ·{' '}
-                        {motion.events?.length ?? 0} 事件
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </div>
-    );
+    return <MotionPanel />;
   }
 
   if (section === 'expression') {
@@ -306,7 +264,8 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
 /**
  * 角色模型模块：导航分区 + 左侧列表 + 中央舞台 + 右侧属性/参数滑杆。
  * E-01~E-03 工程模型/预览运行时/模块框架；E-04~E-07 多图层导入、自动 ArtMesh 与顶点编辑；
- * E-08~E-10 Warp / Rotation 变形器创建、变换编辑与父子层级管理。
+ * E-08~E-10 Warp / Rotation 变形器创建、变换编辑与父子层级管理；
+ * E-11~E-13 参数面板、绑定与关键形编辑；E-14~E-16 动作列表、参数时间轴与待机/动作切换预览。
  */
 export default function CharacterModule() {
   const project = useEditorStore((state) => state.project);
@@ -377,6 +336,25 @@ export default function CharacterModule() {
         setTool('select');
         return;
       }
+      if (event.code === 'Space' && !event.repeat && !modifier) {
+        const uiState = useCharacterUiStore.getState();
+        if (uiState.section !== 'motion' || !uiState.activeMotionId) return;
+        const latestMotion = useEditorStore
+          .getState()
+          .project.characterModel.document.motions.find(
+            (motion) => motion.id === uiState.activeMotionId,
+          );
+        if (!latestMotion) return;
+        event.preventDefault();
+        if (uiState.motionPlaying) {
+          uiState.setMotionPlaying(false);
+          return;
+        }
+        if (uiState.motionTimeMs >= latestMotion.durationMs - 1) uiState.setMotionTimeMs(0);
+        uiState.setPreviewMode('motion');
+        uiState.setMotionPlaying(true);
+        return;
+      }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         const editorState = useEditorStore.getState();
         const uiState = useCharacterUiStore.getState();
@@ -387,6 +365,26 @@ export default function CharacterModule() {
         ) {
           event.preventDefault();
           deleteSelectedMeshVertices();
+          return;
+        }
+        if (uiState.section === 'motion' && uiState.selectedTimelineKey && uiState.activeMotionId) {
+          event.preventDefault();
+          const result = deleteMotionKey(
+            editorState.project.characterModel,
+            uiState.activeMotionId,
+            uiState.selectedTimelineKey.trackIndex,
+            uiState.selectedTimelineKey.keyIndex,
+          );
+          if (!result.ok) {
+            uiState.setStatusMessage(result.error);
+            return;
+          }
+          useEditorStore.getState().updateProject(
+            (state) => ({ ...state, characterModel: result.project }),
+            { history: true },
+          );
+          uiState.setSelectedTimelineKey(null);
+          uiState.setStatusMessage('已删除关键帧');
         }
       }
     };
@@ -857,7 +855,7 @@ export default function CharacterModule() {
               </div>
             ) : null}
 
-            {activeMotion ? (
+            {activeMotion && section !== 'motion' ? (
               <div className="char-stage-bar__group char-motion-transport">
                 <button type="button" className="btn btn-sm btn-primary" onClick={togglePlayMotion}>
                   {motionPlaying ? '暂停' : '播放'}
@@ -943,6 +941,8 @@ export default function CharacterModule() {
               onAddVertex={handleAddVertex}
             />
           </div>
+
+          {section === 'motion' && activeMotion ? <ParameterTimeline /> : null}
         </section>
 
         <aside className="char-panel char-panel--right" aria-label="角色属性">
@@ -956,6 +956,7 @@ export default function CharacterModule() {
           {section === 'parameter' && selection.kind === 'parameter' ? (
             <ParameterPropertiesCard />
           ) : null}
+          {section === 'motion' && activeMotion ? <MotionPropertiesCard /> : null}
           <ParameterSliders />
         </aside>
       </div>

@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import { DEFAULT_CHARACTER_VIEW, type CharacterViewState, type KeyformShape } from '../lib';
+import {
+  DEFAULT_CHARACTER_VIEW,
+  DEFAULT_SNAP_STEP_MS,
+  type CharacterViewState,
+  type KeyformShape,
+} from '../lib';
 
 export type CharacterTool = 'select' | 'addVertex' | 'createWarp' | 'createRotation';
 
@@ -41,6 +46,20 @@ export interface KeyformClipboard {
   sourceLabel: string;
 }
 
+/** 时间轴上选中的关键帧（轨道下标 + 关键帧下标） */
+export interface TimelineKeySelection {
+  trackIndex: number;
+  keyIndex: number;
+}
+
+/** 舞台事件预览提示（播放或拖动时间轴触发特效/表情事件时显示） */
+export interface PreviewEventNotice {
+  seq: number;
+  kind: 'effect' | 'expression';
+  detail: string;
+  timeMs: number;
+}
+
 export interface CharacterUiState {
   section: CharacterSection;
   view: CharacterViewState;
@@ -63,6 +82,16 @@ export interface CharacterUiState {
   motionPlaying: boolean;
   /** 动作是否循环播放（覆盖 motion.loop 便于预览） */
   loopPreview: boolean;
+  /** 时间轴选中的关键帧 */
+  selectedTimelineKey: TimelineKeySelection | null;
+  /** 时间轴关键帧/事件时间吸附开关 */
+  snapEnabled: boolean;
+  /** 时间轴吸附步长（毫秒） */
+  snapStepMs: number;
+  /** 最近一次预览触发的事件提示（seq 递增用于重复触发） */
+  previewEventNotice: PreviewEventNotice | null;
+  /** 事件提示自增序号（内部使用） */
+  previewEventSeq: number;
   simulateSpeaking: boolean;
   previewExpressionId: string | null;
   /** 新建 Warp 时的列/行数 */
@@ -95,6 +124,11 @@ export interface CharacterUiState {
   setMotionTimeMs: (timeMs: number) => void;
   setMotionPlaying: (playing: boolean) => void;
   setLoopPreview: (loop: boolean) => void;
+  setSelectedTimelineKey: (key: TimelineKeySelection | null) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setSnapStepMs: (stepMs: number) => void;
+  pushPreviewEventNotice: (kind: 'effect' | 'expression', detail: string, timeMs: number) => void;
+  clearPreviewEventNotice: () => void;
   setSimulateSpeaking: (speaking: boolean) => void;
   setPreviewExpressionId: (id: string | null) => void;
   setWarpGridSize: (cols: number, rows: number) => void;
@@ -118,6 +152,11 @@ function initialUiState(): Pick<
   | 'motionTimeMs'
   | 'motionPlaying'
   | 'loopPreview'
+  | 'selectedTimelineKey'
+  | 'snapEnabled'
+  | 'snapStepMs'
+  | 'previewEventNotice'
+  | 'previewEventSeq'
   | 'simulateSpeaking'
   | 'previewExpressionId'
   | 'warpCols'
@@ -139,6 +178,11 @@ function initialUiState(): Pick<
     motionTimeMs: 0,
     motionPlaying: false,
     loopPreview: false,
+    selectedTimelineKey: null,
+    snapEnabled: true,
+    snapStepMs: DEFAULT_SNAP_STEP_MS,
+    previewEventNotice: null,
+    previewEventSeq: 0,
     simulateSpeaking: false,
     previewExpressionId: null,
     warpCols: 2,
@@ -259,7 +303,14 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
   },
 
   setActiveMotionId: (activeMotionId) => {
-    set({ activeMotionId, motionTimeMs: 0, motionPlaying: false, previewMode: activeMotionId ? 'motion' : 'manual' });
+    set({
+      activeMotionId,
+      motionTimeMs: 0,
+      motionPlaying: false,
+      previewMode: activeMotionId ? 'motion' : 'manual',
+      selectedTimelineKey: null,
+      previewEventNotice: null,
+    });
   },
 
   setMotionTimeMs: (timeMs) => {
@@ -272,6 +323,34 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
 
   setLoopPreview: (loopPreview) => {
     set({ loopPreview });
+  },
+
+  setSelectedTimelineKey: (selectedTimelineKey) => {
+    set({ selectedTimelineKey });
+  },
+
+  setSnapEnabled: (snapEnabled) => {
+    set({ snapEnabled });
+  },
+
+  setSnapStepMs: (stepMs) => {
+    set({ snapStepMs: Number.isFinite(stepMs) && stepMs > 0 ? Math.round(stepMs) : DEFAULT_SNAP_STEP_MS });
+  },
+
+  pushPreviewEventNotice: (kind, detail, timeMs) => {
+    set((state) => ({
+      previewEventSeq: state.previewEventSeq + 1,
+      previewEventNotice: {
+        seq: state.previewEventSeq + 1,
+        kind,
+        detail,
+        timeMs: Math.max(0, Number.isFinite(timeMs) ? timeMs : 0),
+      },
+    }));
+  },
+
+  clearPreviewEventNotice: () => {
+    set({ previewEventNotice: null });
   },
 
   setSimulateSpeaking: (simulateSpeaking) => {
