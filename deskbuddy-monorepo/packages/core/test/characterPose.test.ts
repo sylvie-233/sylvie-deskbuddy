@@ -11,7 +11,11 @@ import {
   compileKeyformGrid,
   createPoseBuffers,
   evaluateCharacterPose,
+  getDeformerAncestorIndices,
+  invertPointThroughDeformer,
+  invertPointThroughDeformerChain,
   mapPointThroughDeformer,
+  mapPointThroughDeformerChain,
   sampleAxis,
   sampleKeyformWeights,
 } from '../src';
@@ -457,5 +461,77 @@ describe('父链与 ArtMesh 关键形', () => {
     const second = evaluateCharacterPose(compiled, { p: 1 }, buffers);
     expect(second.buffers).toBe(buffers);
     expectPoint({ x: second.meshVertices[0]![0]!, y: second.meshVertices[0]![1]! }, 5, 2.5);
+  });
+});
+
+
+describe('变形器映射链与逆映射', () => {
+  const nestedDoc = (): CharacterModelDocument =>
+    baseDoc({
+      parameters: [param('p', 0, 1, 0)],
+      deformers: [
+        {
+          id: 'rot',
+          type: 'rotation',
+          parent: null,
+          pivot: { x: 0, y: 0 },
+          restTransform: { x: 5, y: -3, rotation: 30, scaleX: 1.5, scaleY: 0.8 },
+        },
+        {
+          id: 'warp',
+          type: 'warp',
+          parent: 'rot',
+          bounds: { x: -50, y: -50, width: 100, height: 100 },
+          cols: 2,
+          rows: 2,
+          bindings: [{ parameter: 'p', keys: [0, 1] }],
+          keyforms: [
+            { values: { p: 0 }, points: [-50, -50, 50, -50, -50, 50, 50, 50] },
+            { values: { p: 1 }, points: [-40, -40, 60, -50, -50, 60, 70, 60] },
+          ],
+        },
+      ],
+    });
+
+  it('祖先链与链式映射：child 控制点位于父级静止空间，经父级姿态映射', () => {
+    const compiled = compileCharacterModel(nestedDoc());
+    expect(getDeformerAncestorIndices(compiled, 0)).toEqual([]);
+    expect(getDeformerAncestorIndices(compiled, 1)).toEqual([0]);
+    const pose = evaluateCharacterPose(compiled, { p: 0 });
+    const mapped = mapPointThroughDeformerChain(compiled, pose, [1, 0], 10, 20);
+    const viaWarp = mapPointThroughDeformer(compiled.deformers[1]!, pose.deformerPoses[1]!, 10, 20);
+    const viaRot = mapPointThroughDeformer(compiled.deformers[0]!, pose.deformerPoses[0]!, viaWarp.x, viaWarp.y);
+    close(mapped.x, viaRot.x);
+    close(mapped.y, viaRot.y);
+  });
+
+  it('Rotation 解析求逆往返一致', () => {
+    const compiled = compileCharacterModel(nestedDoc());
+    const pose = evaluateCharacterPose(compiled, { p: 0 });
+    const rotation = compiled.deformers[0]!;
+    const mapped = mapPointThroughDeformer(rotation, pose.deformerPoses[0]!, 12, -7);
+    const inverted = invertPointThroughDeformer(rotation, pose.deformerPoses[0]!, mapped.x, mapped.y);
+    expect(inverted).not.toBeNull();
+    expectPoint(inverted!, 12, -7);
+  });
+
+  it('Warp 数值求逆往返一致（含 guess）', () => {
+    const compiled = compileCharacterModel(nestedDoc());
+    const pose = evaluateCharacterPose(compiled, { p: 1 });
+    const warp = compiled.deformers[1]!;
+    const mapped = mapPointThroughDeformer(warp, pose.deformerPoses[1]!, 10, 20);
+    const inverted = invertPointThroughDeformer(warp, pose.deformerPoses[1]!, mapped.x, mapped.y, { x: 10, y: 20 });
+    expect(inverted).not.toBeNull();
+    expectPoint(inverted!, 10, 20, 1e-4);
+  });
+
+  it('链式求逆：嵌套 Warp → Rotation 还原输入点', () => {
+    const compiled = compileCharacterModel(nestedDoc());
+    const pose = evaluateCharacterPose(compiled, { p: 1 });
+    const chain = getDeformerAncestorIndices(compiled, 1);
+    const mapped = mapPointThroughDeformerChain(compiled, pose, [1, ...chain], 15, -8);
+    const inverted = invertPointThroughDeformerChain(compiled, pose, [1, ...chain], mapped.x, mapped.y, { x: 15, y: -8 });
+    expect(inverted).not.toBeNull();
+    expectPoint(inverted!, 15, -8, 1e-4);
   });
 });

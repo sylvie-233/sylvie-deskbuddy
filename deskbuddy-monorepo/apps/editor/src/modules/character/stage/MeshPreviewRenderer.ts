@@ -4,7 +4,13 @@
  * - 叠加线框、顶点、Warp 控制网格、Rotation 枢轴与框选预览；
  * - 坐标口径与 core/桌面一致（模型 y 向上，UV v 向下）。
  */
-import type { CompiledCharacterModel, CharacterPoseResult } from '@deskbuddy/core';
+import {
+  getDeformerAncestorIndices,
+  mapPointThroughDeformer,
+  mapPointThroughDeformerChain,
+  type CompiledCharacterModel,
+  type CharacterPoseResult,
+} from '@deskbuddy/core';
 import type { CharacterViewState } from '../../../lib';
 import { computeCharacterViewTransform, modelToScreen } from '../../../lib/character/previewRuntime';
 import {
@@ -26,6 +32,7 @@ export interface MeshPreviewScene {
   selectedDeformerId: string | null;
   selectedVertices: readonly number[];
   highlightMeshIds?: readonly string[];
+  highlightDeformerIds?: readonly string[];
   hiddenMeshIds?: readonly string[];
   rubberRect?: { x: number; y: number; width: number; height: number } | null;
   pivotPreview?: { x: number; y: number } | null;
@@ -278,6 +285,7 @@ export class MeshPreviewRenderer {
     const transform = computeCharacterViewTransform(canvas, this.cssWidth, this.cssHeight, scene.view);
     const hidden = new Set(scene.hiddenMeshIds ?? []);
     const highlighted = new Set(scene.highlightMeshIds ?? []);
+    const highlightedDeformers = new Set(scene.highlightDeformerIds ?? []);
 
     // ── 1) 纹理网格（compiled.meshes 已按 zIndex 升序）──
     gl.useProgram(texturedProgram);
@@ -366,18 +374,34 @@ export class MeshPreviewRenderer {
       const compiledDeformer = scene.compiled.deformers[index];
       if (!compiledDeformer) continue;
       const selected = compiledDeformer.deformer.id === scene.selectedDeformerId;
-      if (!selected && !scene.showDeformerGrid) continue;
+      const childHighlighted = highlightedDeformers.has(compiledDeformer.deformer.id);
+      if (!selected && !childHighlighted && !scene.showDeformerGrid) continue;
       const pose = scene.pose.deformerPoses[index];
       if (!pose) continue;
+      const ancestorChain = getDeformerAncestorIndices(scene.compiled, index);
+      const toRoot = (x: number, y: number) =>
+        mapPointThroughDeformerChain(scene.compiled, scene.pose, ancestorChain, x, y);
       if (compiledDeformer.type === 'warp') {
         const { cols, rows } = compiledDeformer.deformer;
-        const segments = buildControlGridSegments(pose, cols, rows, transform);
-        drawSegments(segments, selected ? COLOR_DEFORMER_SELECTED : COLOR_DEFORMER);
-        const points = buildPointPositions(pose, transform);
-        drawPoints(points, selected ? COLOR_DEFORMER_SELECTED : COLOR_DEFORMER, selected ? 8 : 5);
+        const displayed = new Float64Array(pose.length);
+        for (let i = 0; i + 1 < pose.length; i += 2) {
+          const mapped = toRoot(pose[i] ?? 0, pose[i + 1] ?? 0);
+          displayed[i] = mapped.x;
+          displayed[i + 1] = mapped.y;
+        }
+        const segments = buildControlGridSegments(displayed, cols, rows, transform);
+        const gridColor = selected
+          ? COLOR_DEFORMER_SELECTED
+          : childHighlighted
+            ? COLOR_WIRE_HIGHLIGHT
+            : COLOR_DEFORMER;
+        drawSegments(segments, gridColor);
+        const points = buildPointPositions(displayed, transform);
+        drawPoints(points, gridColor, selected ? 8 : childHighlighted ? 6 : 5);
       } else {
-        const pivot = compiledDeformer.deformer.pivot;
-        const radius = Math.max(10, 16 / Math.max(0.01, transform.scale) * 12);
+        const pivotLocal = compiledDeformer.deformer.pivot;
+        const pivot = toRoot(pivotLocal.x, pivotLocal.y);
+        const radius = Math.max(10, 14 / Math.max(0.01, transform.scale));
         const segments: number[] = [];
         const steps = 32;
         for (let i = 0; i < steps; i += 1) {
@@ -395,11 +419,28 @@ export class MeshPreviewRenderer {
           );
           segments.push(p0.x, p0.y, p1.x, p1.y);
         }
-        const center = modelToClip(transform, pivot.x, pivot.y);
-        segments.push(center.x - 0.03, center.y, center.x + 0.03, center.y);
-        segments.push(center.x, center.y - 0.03, center.x, center.y + 0.03);
-        drawSegments(Float32Array.from(segments), selected ? COLOR_DEFORMER_SELECTED : COLOR_DEFORMER);
-        drawPoints(Float32Array.from([center.x, center.y]), selected ? COLOR_DEFORMER_SELECTED : COLOR_DEFORMER, 9);
+        // 旋转 / 缩放手柄：沿局部 +X 方向固定模型长度，经本节点姿态与祖先链映射
+        const handleLength = 28 / Math.max(0.01, transform.scale);
+        const localHandle = mapPointThroughDeformer(
+          compiledDeformer,
+          pose,
+          pivotLocal.x + handleLength,
+          pivotLocal.y,
+        );
+        const handle = toRoot(localHandle.x, localHandle.y);
+        const centerClip = modelToClip(transform, pivot.x, pivot.y);
+        const handleClip = modelToClip(transform, handle.x, handle.y);
+        segments.push(centerClip.x, centerClip.y, handleClip.x, handleClip.y);
+        segments.push(centerClip.x - 0.025, centerClip.y, centerClip.x + 0.025, centerClip.y);
+        segments.push(centerClip.x, centerClip.y - 0.025, centerClip.x, centerClip.y + 0.025);
+        const color = selected
+          ? COLOR_DEFORMER_SELECTED
+          : childHighlighted
+            ? COLOR_WIRE_HIGHLIGHT
+            : COLOR_DEFORMER;
+        drawSegments(Float32Array.from(segments), color);
+        drawPoints(Float32Array.from([centerClip.x, centerClip.y]), color, 9);
+        drawPoints(Float32Array.from([handleClip.x, handleClip.y]), color, selected ? 8 : 6);
       }
     }
 

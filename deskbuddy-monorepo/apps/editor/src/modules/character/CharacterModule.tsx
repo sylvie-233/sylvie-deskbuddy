@@ -1,10 +1,20 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
+import type { CharacterWarpBounds } from '@deskbuddy/types';
 import {
   addVertexToMesh,
+  createRotationDeformer,
+  createWarpDeformer,
+  findDefaultDeformerKeyformIndex,
   getModelActionNames,
   moveMeshVertices,
+  replaceDeformer,
+  resolveRotationKeyformTransform,
+  resolveRotationRest,
+  setRotationPivot,
+  setRotationTransform,
+  setWarpControlPoint,
   summarizeCharacterModel,
   validateCharacterModelProject,
 } from '../../lib';
@@ -12,6 +22,8 @@ import { useCharacterUiStore } from '../../store/characterUiStore';
 import { CHARACTER_SECTIONS } from '../../store/characterUiStore';
 import type { CharacterSection } from '../../store/characterUiStore';
 import { useEditorStore } from '../../store/editorStore';
+import DeformerPanel from './panels/DeformerPanel';
+import DeformerPropertiesCard from './panels/DeformerPropertiesCard';
 import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
@@ -27,6 +39,21 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function formatDuration(durationMs: number): string {
   return `${(durationMs / 1000).toFixed(2)}s`;
+}
+
+function collectParameterDefaults(document: {
+  parameters: { id: string; default: number }[];
+}): Record<string, number> {
+  const defaults: Record<string, number> = {};
+  for (const def of document.parameters) defaults[def.id] = def.default;
+  return defaults;
+}
+
+function activeDeformerKeyformIndex(deformerId: string): number | undefined {
+  const active = useCharacterUiStore.getState().activeKeyform;
+  if (!active) return undefined;
+  if (active.targetKind !== 'deformer' || active.targetId !== deformerId) return undefined;
+  return active.index;
 }
 
 /** 左侧分区面板：图层 / 变形器 / 参数 / 动作 / 表情 / 物理 / 导出概览 */
@@ -49,43 +76,7 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   }
 
   if (section === 'deformer') {
-    return (
-      <div className="char-sidebar">
-        <div className="char-card">
-          <div className="char-card__head">
-            <h3 className="char-card__title">变形器 ({document.deformers.length})</h3>
-          </div>
-          {document.deformers.length === 0 ? (
-            <p className="char-muted">尚无变形器。后续阶段支持在舞台上框选创建 Warp、点击创建 Rotation 与父子层级管理。</p>
-          ) : (
-            <ul className="char-list">
-              {document.deformers.map((deformer) => {
-                const active = selection.kind === 'deformer' && selection.id === deformer.id;
-                return (
-                  <li key={deformer.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
-                    <button
-                      type="button"
-                      className="char-list__row-btn"
-                      onClick={() => select({ kind: 'deformer', id: deformer.id })}
-                    >
-                      <span className="char-list__name">
-                        {deformer.name || deformer.id}
-                        <span className="char-tag">{deformer.type === 'warp' ? 'Warp' : 'Rotation'}</span>
-                      </span>
-                      <span className="char-list__meta">
-                        {deformer.type === 'warp'
-                          ? `${deformer.cols}×${deformer.rows} · ${deformer.keyforms?.length ?? 0} 关键形`
-                          : `枢轴 (${deformer.pivot.x}, ${deformer.pivot.y}) · ${deformer.keyforms?.length ?? 0} 关键形`}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </div>
-    );
+    return <DeformerPanel />;
   }
 
   if (section === 'parameter') {
@@ -340,7 +331,8 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
 
 /**
  * 角色模型模块：导航分区 + 左侧列表 + 中央舞台 + 右侧属性/参数滑杆。
- * E-01~E-03 工程模型/预览运行时/模块框架；E-04~E-07 多图层导入、自动 ArtMesh 与顶点编辑。
+ * E-01~E-03 工程模型/预览运行时/模块框架；E-04~E-07 多图层导入、自动 ArtMesh 与顶点编辑；
+ * E-08~E-10 Warp / Rotation 变形器创建、变换编辑与父子层级管理。
  */
 export default function CharacterModule() {
   const project = useEditorStore((state) => state.project);
@@ -348,6 +340,7 @@ export default function CharacterModule() {
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
   const updateProject = useEditorStore((state) => state.updateProject);
+  const select = useEditorStore((state) => state.select);
   const beginHistoryTransaction = useEditorStore((state) => state.beginHistoryTransaction);
   const endHistoryTransaction = useEditorStore((state) => state.endHistoryTransaction);
   const pastCount = useEditorStore((state) => state.history.past.length);
@@ -567,6 +560,196 @@ export default function CharacterModule() {
     );
   };
 
+  // 在舞台框选区域创建 Warp 变形器
+  const handleCreateWarp = (bounds: CharacterWarpBounds) => {
+    const ui = useCharacterUiStore.getState();
+    const currentProject = useEditorStore.getState().project;
+    const result = createWarpDeformer(currentProject.characterModel, bounds, {
+      cols: ui.warpCols,
+      rows: ui.warpRows,
+    });
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+    select({ kind: 'deformer', id: result.deformer.id });
+    setSelectedVertices([]);
+    setActiveKeyform(null);
+    ui.setTool('select');
+    const warning = result.warnings[0] ? `（${result.warnings[0]}）` : '';
+    setStatusMessage(
+      `已创建 Warp「${result.deformer.id}」${result.deformer.cols}×${result.deformer.rows}${warning}`,
+    );
+  };
+
+  // 在舞台点击位置创建 Rotation 变形器
+  const handleCreateRotation = (pivot: { x: number; y: number }) => {
+    const currentProject = useEditorStore.getState().project;
+    const result = createRotationDeformer(currentProject.characterModel, pivot);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+    select({ kind: 'deformer', id: result.deformer.id });
+    setSelectedVertices([]);
+    setActiveKeyform(null);
+    useCharacterUiStore.getState().setTool('select');
+    setStatusMessage(`已创建 Rotation「${result.deformer.id}」，枢轴位于 (${result.deformer.pivot.x}, ${result.deformer.pivot.y})`);
+  };
+
+  // 拖拽 Warp 控制点（坐标位于父级静止空间）；仅非默认关键形可自由编辑
+  const handleDeformerControlMove = (
+    deformerId: string,
+    controlIndex: number,
+    x: number,
+    y: number,
+    phase: 'move' | 'end',
+  ) => {
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const deformer = currentModel.document.deformers.find((item) => item.id === deformerId);
+    if (!deformer || deformer.type !== 'warp') {
+      if (phase === 'end') endHistoryTransaction();
+      return;
+    }
+    const keyformIndex = activeDeformerKeyformIndex(deformerId);
+    const result = setWarpControlPoint(deformer, controlIndex, x, y, {
+      ...(keyformIndex !== undefined ? { keyformIndex } : {}),
+      parameterDefaults: collectParameterDefaults(currentModel.document),
+    });
+    if (!result.ok) {
+      if (phase === 'end') {
+        endHistoryTransaction();
+        setStatusMessage(result.error);
+      }
+      return;
+    }
+    const targetKeyformIndex =
+      keyformIndex ??
+      findDefaultDeformerKeyformIndex(
+        deformer.bindings,
+        deformer.keyforms,
+        collectParameterDefaults(currentModel.document),
+      );
+    const beforeKeyform = deformer.keyforms?.[targetKeyformIndex];
+    const afterKeyform = result.deformer.keyforms?.[targetKeyformIndex];
+    const unchanged =
+      (beforeKeyform?.points[controlIndex * 2] ?? 0) === (afterKeyform?.points[controlIndex * 2] ?? 0) &&
+      (beforeKeyform?.points[controlIndex * 2 + 1] ?? 0) ===
+        (afterKeyform?.points[controlIndex * 2 + 1] ?? 0);
+    if (!unchanged) {
+      updateProject((state) => {
+        const model = state.characterModel;
+        if (!model.document.deformers.some((item) => item.id === deformerId)) return state;
+        return { ...state, characterModel: replaceDeformer(model, result.deformer) };
+      });
+    }
+    if (phase === 'end') {
+      endHistoryTransaction();
+      if (!unchanged) {
+        setStatusMessage(
+          keyformIndex !== undefined
+            ? `Warp 关键形 #${keyformIndex} 控制点 #${controlIndex} 已更新`
+            : 'Warp 控制点已更新',
+        );
+      }
+    }
+  };
+
+  // 拖拽 Rotation 枢轴（父级静止空间坐标）
+  const handleDeformerPivotMove = (
+    deformerId: string,
+    x: number,
+    y: number,
+    phase: 'move' | 'end',
+  ) => {
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const deformer = currentModel.document.deformers.find((item) => item.id === deformerId);
+    if (!deformer || deformer.type !== 'rotation') {
+      if (phase === 'end') endHistoryTransaction();
+      return;
+    }
+    const result = setRotationPivot(deformer, { x, y });
+    if (!result.ok) {
+      if (phase === 'end') {
+        endHistoryTransaction();
+        setStatusMessage(result.error);
+      }
+      return;
+    }
+    const pivotUnchanged =
+      deformer.pivot.x === result.deformer.pivot.x && deformer.pivot.y === result.deformer.pivot.y;
+    if (!pivotUnchanged) {
+      updateProject((state) => {
+        const model = state.characterModel;
+        if (!model.document.deformers.some((item) => item.id === deformerId)) return state;
+        return { ...state, characterModel: replaceDeformer(model, result.deformer) };
+      });
+    }
+    if (phase === 'end') {
+      endHistoryTransaction();
+      if (!pivotUnchanged) {
+        setStatusMessage(
+          `Rotation「${deformerId}」枢轴 → (${result.deformer.pivot.x}, ${result.deformer.pivot.y})`,
+        );
+      }
+    }
+  };
+
+  // 拖拽 Rotation 旋转手柄（绝对旋转角，y-up 逆时针为正）
+  const handleDeformerRotateMove = (
+    deformerId: string,
+    rotation: number,
+    phase: 'move' | 'end',
+  ) => {
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const deformer = currentModel.document.deformers.find((item) => item.id === deformerId);
+    if (!deformer || deformer.type !== 'rotation') {
+      if (phase === 'end') endHistoryTransaction();
+      return;
+    }
+    const keyformIndex = activeDeformerKeyformIndex(deformerId);
+    const result = setRotationTransform(
+      deformer,
+      { rotation },
+      {
+        ...(keyformIndex !== undefined ? { keyformIndex } : {}),
+        parameterDefaults: collectParameterDefaults(currentModel.document),
+      },
+    );
+    if (!result.ok) {
+      if (phase === 'end') {
+        endHistoryTransaction();
+        setStatusMessage(result.error);
+      }
+      return;
+    }
+    const previousRotation =
+      keyformIndex !== undefined
+        ? resolveRotationKeyformTransform(deformer, keyformIndex).rotation
+        : resolveRotationRest(deformer).rotation;
+    const rotationUnchanged = Math.abs(previousRotation - rotation) < 1e-9;
+    if (!rotationUnchanged) {
+      updateProject((state) => {
+        const model = state.characterModel;
+        if (!model.document.deformers.some((item) => item.id === deformerId)) return state;
+        return { ...state, characterModel: replaceDeformer(model, result.deformer) };
+      });
+    }
+    if (phase === 'end') {
+      endHistoryTransaction();
+      if (!rotationUnchanged) {
+        setStatusMessage(
+          result.warnings[0] ??
+            (keyformIndex !== undefined
+              ? `Rotation 关键形 #${keyformIndex} 旋转 → ${Math.round(rotation * 100) / 100}°`
+              : `Rotation restTransform 旋转 → ${Math.round(rotation * 100) / 100}°（默认关键形已同步）`),
+        );
+      }
+    }
+  };
+
   return (
     <div className="char-module" role="region" aria-label="角色模型">
       <header className="module-header char-module__header">
@@ -766,7 +949,12 @@ export default function CharacterModule() {
           <div className="char-stage-host">
             <ModelStage
               onBeginEdit={beginHistoryTransaction}
+              onCreateWarp={handleCreateWarp}
+              onCreateRotation={handleCreateRotation}
               onVerticesMove={handleVerticesMove}
+              onDeformerControlMove={handleDeformerControlMove}
+              onDeformerPivotMove={handleDeformerPivotMove}
+              onDeformerRotateMove={handleDeformerRotateMove}
               onAddVertex={handleAddVertex}
             />
           </div>
@@ -776,6 +964,9 @@ export default function CharacterModule() {
           {section === 'model' && selection.kind === 'mesh' ? <MeshPropertiesCard /> : null}
           {section === 'model' && selection.kind !== 'mesh' && !activeKeyform ? (
             <ModelSettingsCard />
+          ) : null}
+          {section === 'deformer' && selection.kind === 'deformer' ? (
+            <DeformerPropertiesCard />
           ) : null}
           <ParameterSliders />
         </aside>

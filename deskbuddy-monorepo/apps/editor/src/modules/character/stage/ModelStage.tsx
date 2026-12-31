@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import type {
   CharacterModelDocument,
   CharacterMotion,
+  CharacterRotationDeformer,
   CharacterWarpBounds,
 } from '@deskbuddy/types';
 import {
@@ -13,6 +14,10 @@ import {
   clamp,
   compileCharacterModel,
   createPoseBuffers,
+  getDeformerAncestorIndices,
+  invertPointThroughDeformerChain,
+  mapPointThroughDeformer,
+  mapPointThroughDeformerChain,
   type CharacterPoseResult,
   type CompiledCharacterModel,
   type PoseBuffers,
@@ -23,8 +28,12 @@ import {
   computeCharacterViewTransform,
   createPreviewPlayer,
   evaluatePreviewPose,
+  getDeformerDescendantIds,
+  getDeformerImpactedMeshIds,
   modelToScreen,
   resolvePreviewParameters,
+  resolveRotationKeyformTransform,
+  resolveRotationRest,
   sampleMotionParametersAt,
   screenToModel,
   type CharacterViewTransform,
@@ -49,7 +58,7 @@ export interface ModelStageProps {
   onCreateRotation?: (pivot: { x: number; y: number }) => void;
   /** 拖拽 ArtMesh 顶点 */
   onVerticesMove?: (meshId: string, moves: StageVertexMove[], phase: 'move' | 'end') => void;
-  /** 拖拽 Warp 变形器控制点 */
+  /** 拖拽 Warp 变形器控制点（x/y 位于变形器父级静止空间） */
   onDeformerControlMove?: (
     deformerId: string,
     controlIndex: number,
@@ -57,12 +66,32 @@ export interface ModelStageProps {
     y: number,
     phase: 'move' | 'end',
   ) => void;
+  /** 拖拽 Rotation 变形器枢轴（x/y 位于变形器父级静止空间） */
+  onDeformerPivotMove?: (
+    deformerId: string,
+    x: number,
+    y: number,
+    phase: 'move' | 'end',
+  ) => void;
+  /** 拖拽 Rotation 旋转手柄（绝对旋转角度，度，y-up 逆时针为正） */
+  onDeformerRotateMove?: (
+    deformerId: string,
+    rotation: number,
+    phase: 'move' | 'end',
+  ) => void;
   /** 在 ArtMesh 上新增顶点（模型坐标） */
   onAddVertex?: (meshId: string, x: number, y: number) => void;
 }
 
 interface InteractionState {
-  kind: 'pan' | 'vertices' | 'deformer' | 'rubber' | 'vertexBox';
+  kind:
+    | 'pan'
+    | 'vertices'
+    | 'deformer'
+    | 'deformerPivot'
+    | 'deformerRotate'
+    | 'rubber'
+    | 'vertexBox';
   lastX: number;
   lastY: number;
   startModelX: number;
@@ -74,6 +103,10 @@ interface InteractionState {
   currentMoves?: StageVertexMove[];
   lastModelX?: number;
   lastModelY?: number;
+  /** Rotation 拖拽起始角度（父级静止空间，弧度）与基准旋转值 */
+  startAngleLocal?: number;
+  baseRotation?: number;
+  lastRotation?: number;
   rubberRect?: CharacterWarpBounds | null;
 }
 
@@ -185,10 +218,18 @@ function findDeformerControl(
   const compiledDeformer = index >= 0 ? compiled.deformers[index] : undefined;
   const points = index >= 0 ? pose.deformerPoses[index] : undefined;
   if (!compiledDeformer || compiledDeformer.type !== 'warp' || !points) return null;
+  const ancestorChain = getDeformerAncestorIndices(compiled, index);
   let best: number | null = null;
   let bestDistance = radius;
   for (let c = 0; c < compiledDeformer.controlCount; c += 1) {
-    const point = modelToScreen(transform, points[c * 2] ?? 0, points[c * 2 + 1] ?? 0);
+    const mapped = mapPointThroughDeformerChain(
+      compiled,
+      pose,
+      ancestorChain,
+      points[c * 2] ?? 0,
+      points[c * 2 + 1] ?? 0,
+    );
+    const point = modelToScreen(transform, mapped.x, mapped.y);
     const distance = Math.hypot(point.x - screenX, point.y - screenY);
     if (distance <= bestDistance) {
       bestDistance = distance;
@@ -196,6 +237,66 @@ function findDeformerControl(
     }
   }
   return best;
+}
+
+const ROTATION_HANDLE_SCREEN_LENGTH = 28;
+
+function findRotationHandle(
+  compiled: CompiledCharacterModel,
+  pose: CharacterPoseResult,
+  transform: CharacterViewTransform,
+  deformerId: string,
+  screenX: number,
+  screenY: number,
+  radius = DEFORMER_HIT_RADIUS,
+): 'pivot' | 'handle' | null {
+  const index = compiled.deformers.findIndex((item) => item.deformer.id === deformerId);
+  const compiledDeformer = index >= 0 ? compiled.deformers[index] : undefined;
+  const deformerPose = index >= 0 ? pose.deformerPoses[index] : undefined;
+  if (!compiledDeformer || compiledDeformer.type !== 'rotation' || !deformerPose) return null;
+  const ancestorChain = getDeformerAncestorIndices(compiled, index);
+  const pivotLocal = compiledDeformer.deformer.pivot;
+  const pivotShown = mapPointThroughDeformerChain(
+    compiled,
+    pose,
+    ancestorChain,
+    pivotLocal.x,
+    pivotLocal.y,
+  );
+  const pivotScreen = modelToScreen(transform, pivotShown.x, pivotShown.y);
+  if (Math.hypot(pivotScreen.x - screenX, pivotScreen.y - screenY) <= radius) return 'pivot';
+  const handleLength = ROTATION_HANDLE_SCREEN_LENGTH / Math.max(0.01, transform.scale);
+  const handleParent = mapPointThroughDeformer(
+    compiledDeformer,
+    deformerPose,
+    pivotLocal.x + handleLength,
+    pivotLocal.y,
+  );
+  const handleShown = mapPointThroughDeformerChain(
+    compiled,
+    pose,
+    ancestorChain,
+    handleParent.x,
+    handleParent.y,
+  );
+  const handleScreen = modelToScreen(transform, handleShown.x, handleShown.y);
+  if (Math.hypot(handleScreen.x - screenX, handleScreen.y - screenY) <= radius) return 'handle';
+  return null;
+}
+
+function getBaseRotationForTarget(deformer: CharacterRotationDeformer): number {
+  const active = useCharacterUiStore.getState().activeKeyform;
+  if (
+    active &&
+    active.targetKind === 'deformer' &&
+    active.targetId === deformer.id &&
+    deformer.keyforms &&
+    active.index >= 0 &&
+    active.index < deformer.keyforms.length
+  ) {
+    return resolveRotationKeyformTransform(deformer, active.index).rotation;
+  }
+  return resolveRotationRest(deformer).rotation;
 }
 
 function normalizeBounds(
@@ -238,6 +339,8 @@ export default function ModelStage({
   onCreateRotation,
   onVerticesMove,
   onDeformerControlMove,
+  onDeformerPivotMove,
+  onDeformerRotateMove,
   onAddVertex,
 }: ModelStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -302,6 +405,16 @@ export default function ModelStage({
     return result;
   }, [document.artMeshes, layersMeta]);
 
+  const highlightMeshIds = useMemo(() => {
+    if (selection.kind !== 'deformer' || !selection.id) return new Set<string>();
+    return new Set(getDeformerImpactedMeshIds(document, selection.id));
+  }, [document, selection.kind, selection.id]);
+
+  const highlightDeformerIds = useMemo(() => {
+    if (selection.kind !== 'deformer' || !selection.id) return new Set<string>();
+    return new Set(getDeformerDescendantIds(document, selection.id));
+  }, [document, selection.kind, selection.id]);
+
   const selectedMeshId = selection.kind === 'mesh' ? selection.id : null;
   const selectedDeformerId = selection.kind === 'deformer' ? selection.id : null;
 
@@ -325,12 +438,16 @@ export default function ModelStage({
     tool,
     hiddenMeshIds,
     lockedMeshIds,
+    highlightMeshIds,
+    highlightDeformerIds,
     callbacks: {
       onBeginEdit,
       onCreateWarp,
       onCreateRotation,
       onVerticesMove,
       onDeformerControlMove,
+      onDeformerPivotMove,
+      onDeformerRotateMove,
       onAddVertex,
     },
   });
@@ -353,12 +470,16 @@ export default function ModelStage({
     tool,
     hiddenMeshIds,
     lockedMeshIds,
+    highlightMeshIds,
+    highlightDeformerIds,
     callbacks: {
       onBeginEdit,
       onCreateWarp,
       onCreateRotation,
       onVerticesMove,
       onDeformerControlMove,
+      onDeformerPivotMove,
+      onDeformerRotateMove,
       onAddVertex,
     },
   };
@@ -567,6 +688,8 @@ export default function ModelStage({
         selectedDeformerId: state.selectedDeformerId,
         selectedVertices: state.selectedVertices,
         hiddenMeshIds: Array.from(state.hiddenMeshIds),
+        highlightMeshIds: Array.from(state.highlightMeshIds),
+        highlightDeformerIds: Array.from(state.highlightDeformerIds),
         rubberRect:
           (interaction?.kind === 'rubber' || interaction?.kind === 'vertexBox') &&
           interaction.rubberRect
@@ -745,28 +868,90 @@ export default function ModelStage({
     const frame = frameRef.current;
     if (!frame) return;
 
-    // 1) 已选 Warp 变形器控制点
+    // 1) 已选 Warp 控制点 / Rotation 枢轴与旋转手柄
     if (state.selectedDeformerId) {
-      const controlIndex = findDeformerControl(
-        frame.compiled,
-        frame.pose,
-        transform,
-        state.selectedDeformerId,
-        point.sx,
-        point.sy,
+      const compiledDeformerIndex = frame.compiled.deformers.findIndex(
+        (item) => item.deformer.id === state.selectedDeformerId,
       );
-      if (controlIndex !== null) {
-        state.callbacks.onBeginEdit?.();
-        interactionRef.current = {
-          kind: 'deformer',
-          lastX: event.clientX,
-          lastY: event.clientY,
-          startModelX: modelPoint.x,
-          startModelY: modelPoint.y,
-          deformerId: state.selectedDeformerId,
-          controlIndex,
-        };
-        return;
+      const compiledDeformer =
+        compiledDeformerIndex >= 0 ? frame.compiled.deformers[compiledDeformerIndex] : undefined;
+      if (compiledDeformer?.type === 'warp') {
+        const controlIndex = findDeformerControl(
+          frame.compiled,
+          frame.pose,
+          transform,
+          state.selectedDeformerId,
+          point.sx,
+          point.sy,
+        );
+        if (controlIndex !== null) {
+          const points = frame.pose.deformerPoses[compiledDeformerIndex];
+          state.callbacks.onBeginEdit?.();
+          interactionRef.current = {
+            kind: 'deformer',
+            lastX: event.clientX,
+            lastY: event.clientY,
+            startModelX: modelPoint.x,
+            startModelY: modelPoint.y,
+            deformerId: state.selectedDeformerId,
+            controlIndex,
+            lastModelX: points?.[controlIndex * 2] ?? 0,
+            lastModelY: points?.[controlIndex * 2 + 1] ?? 0,
+          };
+          return;
+        }
+      } else if (compiledDeformer?.type === 'rotation') {
+        const hit = findRotationHandle(
+          frame.compiled,
+          frame.pose,
+          transform,
+          state.selectedDeformerId,
+          point.sx,
+          point.sy,
+        );
+        if (hit === 'pivot') {
+          const pivot = compiledDeformer.deformer.pivot;
+          state.callbacks.onBeginEdit?.();
+          interactionRef.current = {
+            kind: 'deformerPivot',
+            lastX: event.clientX,
+            lastY: event.clientY,
+            startModelX: modelPoint.x,
+            startModelY: modelPoint.y,
+            deformerId: state.selectedDeformerId,
+            lastModelX: pivot.x,
+            lastModelY: pivot.y,
+          };
+          return;
+        }
+        if (hit === 'handle') {
+          const ancestorChain = getDeformerAncestorIndices(frame.compiled, compiledDeformerIndex);
+          const pivot = compiledDeformer.deformer.pivot;
+          const localMouse = invertPointThroughDeformerChain(
+            frame.compiled,
+            frame.pose,
+            ancestorChain,
+            modelPoint.x,
+            modelPoint.y,
+            pivot,
+          );
+          if (localMouse) {
+            const baseRotation = getBaseRotationForTarget(compiledDeformer.deformer);
+            state.callbacks.onBeginEdit?.();
+            interactionRef.current = {
+              kind: 'deformerRotate',
+              lastX: event.clientX,
+              lastY: event.clientY,
+              startModelX: modelPoint.x,
+              startModelY: modelPoint.y,
+              deformerId: state.selectedDeformerId,
+              startAngleLocal: Math.atan2(localMouse.y - pivot.y, localMouse.x - pivot.x),
+              baseRotation,
+              lastRotation: baseRotation,
+            };
+            return;
+          }
+        }
       }
     }
 
@@ -939,15 +1124,95 @@ export default function ModelStage({
       interaction.deformerId &&
       interaction.controlIndex !== undefined
     ) {
-      interaction.lastModelX = modelPoint.x;
-      interaction.lastModelY = modelPoint.y;
+      const frameNow = frameRef.current;
+      if (!frameNow) return;
+      const deformerIndex = frameNow.compiled.deformers.findIndex(
+        (item) => item.deformer.id === interaction.deformerId,
+      );
+      const compiledDeformer =
+        deformerIndex >= 0 ? frameNow.compiled.deformers[deformerIndex] : undefined;
+      const deformerPose = deformerIndex >= 0 ? frameNow.pose.deformerPoses[deformerIndex] : undefined;
+      if (!compiledDeformer || compiledDeformer.type !== 'warp' || !deformerPose) return;
+      const ancestorChain = getDeformerAncestorIndices(frameNow.compiled, deformerIndex);
+      const guess = {
+        x: deformerPose[interaction.controlIndex * 2] ?? 0,
+        y: deformerPose[interaction.controlIndex * 2 + 1] ?? 0,
+      };
+      const local = invertPointThroughDeformerChain(
+        frameNow.compiled,
+        frameNow.pose,
+        ancestorChain,
+        modelPoint.x,
+        modelPoint.y,
+        guess,
+      );
+      if (!local) return;
+      interaction.lastModelX = local.x;
+      interaction.lastModelY = local.y;
       state.callbacks.onDeformerControlMove?.(
         interaction.deformerId,
         interaction.controlIndex,
-        modelPoint.x,
-        modelPoint.y,
+        local.x,
+        local.y,
         'move',
       );
+      return;
+    }
+
+    if (interaction.kind === 'deformerPivot' && interaction.deformerId) {
+      const frameNow = frameRef.current;
+      if (!frameNow) return;
+      const deformerIndex = frameNow.compiled.deformers.findIndex(
+        (item) => item.deformer.id === interaction.deformerId,
+      );
+      const compiledDeformer =
+        deformerIndex >= 0 ? frameNow.compiled.deformers[deformerIndex] : undefined;
+      if (!compiledDeformer || compiledDeformer.type !== 'rotation') return;
+      const ancestorChain = getDeformerAncestorIndices(frameNow.compiled, deformerIndex);
+      const pivot = compiledDeformer.deformer.pivot;
+      const local = invertPointThroughDeformerChain(
+        frameNow.compiled,
+        frameNow.pose,
+        ancestorChain,
+        modelPoint.x,
+        modelPoint.y,
+        pivot,
+      );
+      if (!local) return;
+      interaction.lastModelX = local.x;
+      interaction.lastModelY = local.y;
+      state.callbacks.onDeformerPivotMove?.(interaction.deformerId, local.x, local.y, 'move');
+      return;
+    }
+
+    if (interaction.kind === 'deformerRotate' && interaction.deformerId) {
+      const frameNow = frameRef.current;
+      if (!frameNow) return;
+      const deformerIndex = frameNow.compiled.deformers.findIndex(
+        (item) => item.deformer.id === interaction.deformerId,
+      );
+      const compiledDeformer =
+        deformerIndex >= 0 ? frameNow.compiled.deformers[deformerIndex] : undefined;
+      if (!compiledDeformer || compiledDeformer.type !== 'rotation') return;
+      const ancestorChain = getDeformerAncestorIndices(frameNow.compiled, deformerIndex);
+      const pivot = compiledDeformer.deformer.pivot;
+      const local = invertPointThroughDeformerChain(
+        frameNow.compiled,
+        frameNow.pose,
+        ancestorChain,
+        modelPoint.x,
+        modelPoint.y,
+        pivot,
+      );
+      if (!local) return;
+      const angle = Math.atan2(local.y - pivot.y, local.x - pivot.x);
+      let delta = ((angle - (interaction.startAngleLocal ?? 0)) * 180) / Math.PI;
+      while (delta > 180) delta -= 360;
+      while (delta <= -180) delta += 360;
+      const rotation = (interaction.baseRotation ?? 0) + delta;
+      interaction.lastRotation = rotation;
+      state.callbacks.onDeformerRotateMove?.(interaction.deformerId, rotation, 'move');
+      return;
     }
   };
 
@@ -1018,8 +1283,21 @@ export default function ModelStage({
       state.callbacks.onDeformerControlMove?.(
         interaction.deformerId,
         interaction.controlIndex,
-        interaction.lastModelX ?? interaction.startModelX,
-        interaction.lastModelY ?? interaction.startModelY,
+        interaction.lastModelX ?? 0,
+        interaction.lastModelY ?? 0,
+        'end',
+      );
+    } else if (interaction.kind === 'deformerPivot' && interaction.deformerId) {
+      state.callbacks.onDeformerPivotMove?.(
+        interaction.deformerId,
+        interaction.lastModelX ?? 0,
+        interaction.lastModelY ?? 0,
+        'end',
+      );
+    } else if (interaction.kind === 'deformerRotate' && interaction.deformerId) {
+      state.callbacks.onDeformerRotateMove?.(
+        interaction.deformerId,
+        interaction.lastRotation ?? interaction.baseRotation ?? 0,
         'end',
       );
     }

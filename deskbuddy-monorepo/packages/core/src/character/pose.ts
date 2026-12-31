@@ -324,6 +324,141 @@ export function mapPointThroughDeformer(
   };
 }
 
+/** 返回变形器祖先下标链（由近到远：父级 → 根），带环保护 */
+export function getDeformerAncestorIndices(
+  compiled: CompiledCharacterModel,
+  deformerIndex: number,
+): number[] {
+  const chain: number[] = [];
+  const visited = new Set<number>();
+  let current: number | null = compiled.deformers[deformerIndex]?.parentIndex ?? null;
+  while (current !== null && !visited.has(current)) {
+    visited.add(current);
+    chain.push(current);
+    current = compiled.deformers[current]?.parentIndex ?? null;
+  }
+  return chain;
+}
+
+/** 将点沿下标链（由内到外）依次通过对应变形器的当前姿态映射 */
+export function mapPointThroughDeformerChain(
+  compiled: CompiledCharacterModel,
+  pose: { deformerPoses: readonly Float64Array[] },
+  indices: readonly number[],
+  x: number,
+  y: number,
+): MappedPoint {
+  let point: MappedPoint = { x, y };
+  for (const index of indices) {
+    const deformer = compiled.deformers[index];
+    const deformerPose = pose.deformerPoses[index];
+    if (!deformer || !deformerPose) continue;
+    point = mapPointThroughDeformer(deformer, deformerPose, point.x, point.y);
+  }
+  return point;
+}
+
+function invertWarpPoint(
+  compiled: CompiledWarpDeformer,
+  pose: Float64Array,
+  x: number,
+  y: number,
+  guess: MappedPoint,
+): MappedPoint | null {
+  const { bounds } = compiled.deformer;
+  if (!(bounds.width > 0) || !(bounds.height > 0)) return null;
+  const forward = (px: number, py: number): MappedPoint =>
+    mapPointThroughDeformer(compiled, pose, px, py);
+  let current: MappedPoint = { x: guess.x, y: guess.y };
+  const epsilon = 1e-4;
+  for (let iteration = 0; iteration < 24; iteration += 1) {
+    const mapped = forward(current.x, current.y);
+    const rx = mapped.x - x;
+    const ry = mapped.y - y;
+    if (Math.hypot(rx, ry) <= 1e-6) return current;
+    const dxPoint = forward(current.x + epsilon, current.y);
+    const dyPoint = forward(current.x, current.y + epsilon);
+    const j00 = (dxPoint.x - mapped.x) / epsilon;
+    const j10 = (dxPoint.y - mapped.y) / epsilon;
+    const j01 = (dyPoint.x - mapped.x) / epsilon;
+    const j11 = (dyPoint.y - mapped.y) / epsilon;
+    const det = j00 * j11 - j01 * j10;
+    if (Math.abs(det) < 1e-12) break;
+    const stepX = (j11 * rx - j01 * ry) / det;
+    const stepY = (-j10 * rx + j00 * ry) / det;
+    current = { x: current.x - stepX, y: current.y - stepY };
+    if (!Number.isFinite(current.x) || !Number.isFinite(current.y)) return null;
+    const u = (current.x - bounds.x) / bounds.width;
+    const v = (current.y - bounds.y) / bounds.height;
+    if (u < -4 || u > 5 || v < -4 || v > 5) return null;
+  }
+  const finalMapped = forward(current.x, current.y);
+  return Math.hypot(finalMapped.x - x, finalMapped.y - y) <= 1e-4 ? current : null;
+}
+
+/**
+ * 求单个变形器映射的逆：给定映射后的点，求输入空间（父级静止空间）中的点。
+ * rotation 解析求逆；warp 使用牛顿迭代数值求逆（guess 为初始猜测，建议传入当前未变形点）。
+ * 超出变形域或不可逆时返回 null。
+ */
+export function invertPointThroughDeformer(
+  compiled: CompiledDeformer,
+  pose: Float64Array,
+  x: number,
+  y: number,
+  guess?: MappedPoint,
+): MappedPoint | null {
+  if (compiled.type === 'warp') {
+    const fallbackGuess = guess ?? { x, y };
+    return invertWarpPoint(compiled, pose, x, y, fallbackGuess);
+  }
+  const { pivot } = compiled.deformer;
+  const tx = pose[0] ?? 0;
+  const ty = pose[1] ?? 0;
+  const rotation = pose[2] ?? 0;
+  const scaleX = pose[3] ?? 1;
+  const scaleY = pose[4] ?? 1;
+  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || Math.abs(scaleX) < 1e-9 || Math.abs(scaleY) < 1e-9) {
+    return null;
+  }
+  const radians = (rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const dx = x - pivot.x - tx;
+  const dy = y - pivot.y - ty;
+  const rotatedX = cos * dx + sin * dy;
+  const rotatedY = -sin * dx + cos * dy;
+  return {
+    x: pivot.x + rotatedX / scaleX,
+    y: pivot.y + rotatedY / scaleY,
+  };
+}
+
+/** 沿下标链（由内到外）逆序逐级求逆；guess 为最内层输入空间的初始猜测 */
+export function invertPointThroughDeformerChain(
+  compiled: CompiledCharacterModel,
+  pose: { deformerPoses: readonly Float64Array[] },
+  indices: readonly number[],
+  x: number,
+  y: number,
+  guess?: MappedPoint,
+): MappedPoint | null {
+  let point: MappedPoint = { x, y };
+  let localGuess = guess;
+  for (let cursor = indices.length - 1; cursor >= 0; cursor -= 1) {
+    const index = indices[cursor];
+    if (index === undefined) continue;
+    const deformer = compiled.deformers[index];
+    const deformerPose = pose.deformerPoses[index];
+    if (!deformer || !deformerPose) continue;
+    const inverted = invertPointThroughDeformer(deformer, deformerPose, point.x, point.y, localGuess);
+    if (!inverted) return null;
+    point = inverted;
+    localGuess = undefined;
+  }
+  return point;
+}
+
 /**
  * 求值当前参数下的全部变形器姿态与 ArtMesh 最终顶点（模型设计坐标 y 向上）。
  * 结果写入并返回 buffers；传入已有 buffers 可避免每帧分配。
