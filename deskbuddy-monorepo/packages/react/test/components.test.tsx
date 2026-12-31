@@ -23,6 +23,7 @@ import {
   FolderIcon,
   GenericResultCard,
   HideIcon,
+  isBubbleAutoExpirable,
   MemoryCard,
   MicIcon,
   MicOffIcon,
@@ -226,6 +227,13 @@ describe('BubbleLayer', () => {
 
     const low = renderToStaticMarkup(<BubbleLayer bubbles={[bubble('a')]} opacity={-1} />);
     expect(low).toContain('opacity:0');
+  });
+
+  it('语音播报期间（pinned）的气泡不计入自动过期，结束后恢复计时', () => {
+    expect(isBubbleAutoExpirable(bubble('a'))).toBe(true);
+    expect(isBubbleAutoExpirable(bubble('a', { pinned: true }))).toBe(false);
+    expect(isBubbleAutoExpirable(bubble('a', { streaming: true }))).toBe(false);
+    expect(isBubbleAutoExpirable(bubble('a', { streaming: false, pinned: false }))).toBe(true);
   });
 });
 

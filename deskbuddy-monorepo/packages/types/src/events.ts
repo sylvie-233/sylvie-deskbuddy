@@ -11,6 +11,8 @@ export interface BubbleMessage {
   durationMs?: number;
   event?: PerformanceEvent;
   streaming?: boolean;
+  /** 正在语音播报时置为 true：气泡在此期间不自动过期，播完后重新开始计时 */
+  pinned?: boolean;
 }
 
 export interface PetStateChangePayload {

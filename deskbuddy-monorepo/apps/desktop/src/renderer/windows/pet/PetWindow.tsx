@@ -469,29 +469,69 @@ export function PetWindow() {
 
     const isTtsEnabled = (): boolean => settingsRef.current?.speech?.ttsEnabled === true;
 
-    /** 台词/回复朗读：统一检查总开关与语音控制器，异常静默降级 */
-    const speakSafely = (text: string, cleanForSpeech: boolean): void => {
+    /** 播报结束后气泡继续停留的时长：足够读完，又不会长期占屏 */
+    const speechLingerMs = (text: string): number =>
+      Math.min(4500, Math.max(2000, 1400 + text.trim().length * 28));
+
+    /**
+     * 台词/回复朗读：统一检查总开关与语音控制器，异常静默降级。
+     * 有关联气泡时，在播报期间将其置为 pinned（不自动过期），播完/失败/被抢占后再重新计时，
+     * 避免语音还没念完气泡就消失。
+     */
+    const speakSafely = (text: string, cleanForSpeech: boolean, bubbleId?: string): void => {
       if (disposed || !isTtsEnabled()) return;
       const speech = speechRef.current;
       if (!speech) return;
       const content = cleanForSpeech ? stripTextForSpeech(text, { maxChars: 500 }) : text.trim();
       if (content.length === 0) return;
+
+      const targetId = bubbleId && bubbleId.length > 0 ? bubbleId : null;
+      let released = false;
+      const release = (): void => {
+        if (!targetId || released || disposed) return;
+        released = true;
+        try {
+          updateBubble(targetId, {
+            pinned: false,
+            durationMs: speechLingerMs(content),
+          });
+        } catch {
+          // 忽略气泡更新异常
+        }
+      };
+      if (targetId) {
+        try {
+          updateBubble(targetId, { pinned: true });
+        } catch {
+          // 忽略气泡更新异常
+        }
+      }
+
       try {
-        void speech.speak(content).catch(() => undefined);
+        void speech
+          .speak(content)
+          .then((handle) => {
+            if (!handle) {
+              release();
+              return;
+            }
+            void handle.finished.then(release, release);
+          })
+          .catch(release);
       } catch {
-        // 忽略播报异常
+        release();
       }
     };
 
     /** 角色平时的台词与短句播报 */
-    const speakLine = (text: string): void => {
-      speakSafely(text, false);
+    const speakLine = (text: string, bubbleId?: string): void => {
+      speakSafely(text, false, bubbleId);
     };
 
     /** 聊天回复播报：遵守「朗读聊天回复」开关，并清洗 Markdown/代码块 */
-    const speakReply = (text: string): void => {
+    const speakReply = (text: string, bubbleId?: string): void => {
       if (settingsRef.current?.speech?.speakChatReplies === false) return;
-      speakSafely(text, true);
+      speakSafely(text, true, bubbleId);
     };
 
     /** 直接驱动表现层播放一次动作/特效（不经过导演编排） */
@@ -585,8 +625,8 @@ export function PetWindow() {
         recentAmbientIds.push(item.id);
         if (recentAmbientIds.length > AMBIENT_RECENT_LIMIT) recentAmbientIds.shift();
         ambientStarted = true;
-        emitBubble(item.text, 'line', durationForText(item.text));
-        speakLine(item.text);
+        const ambientBubbleId = emitBubble(item.text, 'line', durationForText(item.text));
+        speakLine(item.text, ambientBubbleId);
         const payload: PetPerformPayload = {
           action: item.action,
           emotion: item.emotion,
@@ -786,9 +826,9 @@ export function PetWindow() {
             durationMs: durationForText(lineText),
           };
           if (script.event !== undefined) input.event = script.event;
-          pushBubble(input);
+          const lineBubbleId = pushBubble(input);
 
-          if (payload.speak !== false) speakLine(lineText);
+          if (payload.speak !== false) speakLine(lineText, lineBubbleId || undefined);
         }
 
         const delay = scriptHoldMs(script);
@@ -825,8 +865,8 @@ export function PetWindow() {
         if (!response) return;
         recentClickIds.push(response.id);
         if (recentClickIds.length > CLICK_RECENT_LIMIT) recentClickIds.shift();
-        emitBubble(response.text, 'line', durationForText(response.text));
-        speakLine(response.text);
+        const clickBubbleId = emitBubble(response.text, 'line', durationForText(response.text));
+        speakLine(response.text, clickBubbleId);
         if (response.action !== undefined) {
           const payload: PetPerformPayload = {
             action: response.action,
@@ -962,7 +1002,9 @@ export function PetWindow() {
               ? event.message.content.trim()
               : '…';
           const duration = durationForText(content);
+          let replyTargetId = '';
           if (replyBubbleId) {
+            replyTargetId = replyBubbleId;
             try {
               updateBubble(replyBubbleId, {
                 text: content,
@@ -975,10 +1017,10 @@ export function PetWindow() {
             replyBubbleId = null;
             replyText = '';
           } else {
-            emitBubble(content, 'line', duration);
+            replyTargetId = emitBubble(content, 'line', duration);
           }
           suppressScriptLineUntil = now + REPLY_LINE_SUPPRESS_MS;
-          speakReply(content);
+          speakReply(content, replyTargetId || undefined);
           return;
         }
         if (event.type === 'cancelled') {
@@ -1116,8 +1158,8 @@ export function PetWindow() {
       ) {
         welcomeShownRef.current = true;
         const text = greeting.trim();
-        emitBubble(text, 'line', durationForText(text));
-        speakLine(text);
+        const greetingBubbleId = emitBubble(text, 'line', durationForText(text));
+        speakLine(text, greetingBubbleId);
         performDirect({
           action: 'wave',
           emotion: 'happy',

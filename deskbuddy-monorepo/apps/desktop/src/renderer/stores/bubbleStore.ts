@@ -11,7 +11,9 @@ export type BubbleInput = Omit<BubbleMessage, 'id' | 'at'> & {
 const MAX_BUBBLES = 30;
 
 /** 可原地更新的气泡字段（流式回复增量更新文本、结束时关闭 streaming 等） */
-export type BubblePatch = Partial<Pick<BubbleMessage, 'text' | 'kind' | 'durationMs' | 'streaming' | 'event'>>;
+export type BubblePatch = Partial<
+  Pick<BubbleMessage, 'text' | 'kind' | 'durationMs' | 'streaming' | 'event' | 'pinned'>
+>;
 
 export interface BubbleState {
   bubbles: BubbleMessage[];
@@ -76,6 +78,7 @@ export const useBubbleStore = create<BubbleState>((set, get) => ({
         next.durationMs = patch.durationMs;
       }
       if (typeof patch.streaming === 'boolean') next.streaming = patch.streaming;
+      if (typeof patch.pinned === 'boolean') next.pinned = patch.pinned;
       if (patch.event !== undefined) next.event = patch.event;
       const bubbles = state.bubbles.slice();
       bubbles[index] = next;

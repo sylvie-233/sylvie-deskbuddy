@@ -1,4 +1,4 @@
-export { BubbleLayer, bubbleLabel, visibleBubbles } from './bubbles';
+export { BubbleLayer, bubbleLabel, isBubbleAutoExpirable, visibleBubbles } from './bubbles';
 export type { BubbleLayerProps } from './bubbles';
 
 export {

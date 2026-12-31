@@ -56,6 +56,14 @@ function normalizeKind(kind: BubbleKind): BubbleKind {
   return BUBBLE_KINDS.includes(kind) ? kind : 'line';
 }
 
+/**
+ * 气泡是否参与自动过期计时：
+ * 流式输出中（等待完成）或正在语音播报（pinned）的气泡保持显示，不计时消失。
+ */
+export function isBubbleAutoExpirable(bubble: BubbleMessage): boolean {
+  return bubble.streaming !== true && bubble.pinned !== true;
+}
+
 function resolveDuration(durationMs: number | undefined): number {
   if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) {
     return durationMs;
@@ -145,7 +153,7 @@ export function BubbleLayer({
 
     const activeIds = new Set<string>();
     for (const bubble of visible) {
-      if (bubble.streaming) continue;
+      if (!isBubbleAutoExpirable(bubble)) continue;
       if (typeof bubble.id !== 'string' || bubble.id.length === 0) continue;
       activeIds.add(bubble.id);
     }
@@ -158,7 +166,7 @@ export function BubbleLayer({
     }
 
     for (const bubble of visible) {
-      if (bubble.streaming) continue;
+      if (!isBubbleAutoExpirable(bubble)) continue;
       if (typeof bubble.id !== 'string' || bubble.id.length === 0) continue;
       if (timers.has(bubble.id)) continue;
       const id = bubble.id;
