@@ -387,6 +387,12 @@ const api: DesktopApi = {
     showChat(): void {
       send(IPC_CHANNELS.petShowChat);
     },
+    triggerVoice(): void {
+      send(IPC_CHANNELS.petTriggerVoice);
+    },
+    onVoiceHotkey(callback: () => void): () => void {
+      return subscribe<void>(IPC_CHANNELS.petVoiceHotkey, callback);
+    },
   },
 };
 

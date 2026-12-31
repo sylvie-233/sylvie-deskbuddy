@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { PetDisplaySettings } from '@deskbuddy/types';
+import { DEFAULT_VOICE_SHORTCUT } from '@deskbuddy/core';
+import type { PetDisplaySettings, SpeechSettings } from '@deskbuddy/types';
 
 /** 设置中快捷键为空时的兜底值 */
 export const DEFAULT_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+D';
@@ -100,4 +101,14 @@ export function resolveTrayIconPath(): string {
 export function resolveShortcutAccelerator(pet?: Pick<PetDisplaySettings, 'shortcut'> | null): string {
   const raw = typeof pet?.shortcut === 'string' ? pet.shortcut.trim() : '';
   return raw.length > 0 ? raw : DEFAULT_SHORTCUT_ACCELERATOR;
+}
+
+/**
+ * 解析全局语音输入快捷键：缺省回退 Alt+V；显式留空表示不注册全局热键。
+ */
+export function resolveVoiceShortcutAccelerator(
+  speech?: Pick<SpeechSettings, 'voiceShortcut'> | null,
+): string {
+  if (typeof speech?.voiceShortcut === 'string') return speech.voiceShortcut.trim();
+  return DEFAULT_VOICE_SHORTCUT;
 }

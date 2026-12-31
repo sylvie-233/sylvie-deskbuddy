@@ -1,7 +1,13 @@
 import { app } from 'electron';
 import { registerIpc } from './ipc';
 import type { IpcController } from './ipc';
-import { applyUserDataOverride, resolveConfigDir, resolveShortcutAccelerator, resolveTrayIconPath } from './paths';
+import {
+  applyUserDataOverride,
+  resolveConfigDir,
+  resolveShortcutAccelerator,
+  resolveTrayIconPath,
+  resolveVoiceShortcutAccelerator,
+} from './paths';
 import { AppServices } from './services';
 import { ShortcutManager } from './shortcut';
 import { TrayManager } from './tray';
@@ -94,8 +100,8 @@ class AppBootstrap {
       setPetAlwaysOnTop: (value) => {
         this.windows.setPetAlwaysOnTop(value);
       },
-      applyShortcut: (accelerator) => {
-        this.shortcut.apply(accelerator);
+      applyShortcut: (accelerator, voiceAccelerator) => {
+        this.shortcut.apply(accelerator, voiceAccelerator);
       },
       refreshTray: () => {
         this.tray.refresh();
@@ -105,7 +111,11 @@ class AppBootstrap {
     // IPC 已注册后再创建托盘与窗口，避免渲染进程过早 invoke
     this.tray.create(resolveTrayIconPath());
     this.windows.createPetWindow();
-    this.shortcut.apply(resolveShortcutAccelerator(this.services.getFullSettings().pet));
+    const fullSettings = this.services.getFullSettings();
+    this.shortcut.apply(
+      resolveShortcutAccelerator(fullSettings.pet),
+      resolveVoiceShortcutAccelerator(fullSettings.speech),
+    );
 
     return new AppController(this.services, this.windows, this.shortcut, this.tray, this.ipc);
   }

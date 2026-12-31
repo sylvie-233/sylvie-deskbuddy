@@ -80,6 +80,9 @@ export const SPEECH_ASR_PROVIDERS: readonly SpeechAsrProvider[] = [
 /** 语音合成提供方合法取值 */
 export const SPEECH_TTS_PROVIDERS: readonly SpeechTtsProvider[] = ['web-speech', 'deepseek'];
 
+/** 默认全局语音输入快捷键（Windows 无法全局注册裸 Alt，采用 Alt+V 切换录音） */
+export const DEFAULT_VOICE_SHORTCUT = 'Alt+V';
+
 export const DEFAULT_SPEECH: SpeechSettings = {
   asrEnabled: true,
   ttsEnabled: false,
@@ -94,6 +97,7 @@ export const DEFAULT_SPEECH: SpeechSettings = {
   speechBaseUrl: '',
   speakChatReplies: true,
   idleChatterEnabled: true,
+  voiceShortcut: DEFAULT_VOICE_SHORTCUT,
 };
 
 /** 创建一份全新的默认设置（深拷贝，避免共享可变引用） */

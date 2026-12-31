@@ -12,6 +12,7 @@ import type {
 import {
   createDefaultAppSettings,
   DEFAULT_PET_DISPLAY,
+  DEFAULT_VOICE_SHORTCUT,
   SPEECH_ASR_PROVIDERS,
   SPEECH_TTS_PROVIDERS,
 } from './constants';
@@ -76,6 +77,12 @@ function normalizeSpeech(raw: unknown, defaults: SpeechSettings): SpeechSettings
     speechBaseUrl: pickString(raw.speechBaseUrl, defaults.speechBaseUrl ?? '', true),
     speakChatReplies: pickBoolean(raw.speakChatReplies, defaults.speakChatReplies !== false),
     idleChatterEnabled: pickBoolean(raw.idleChatterEnabled, defaults.idleChatterEnabled !== false),
+    // 显式留空表示禁用全局语音快捷键，不回落默认值
+    voiceShortcut: pickString(
+      raw.voiceShortcut,
+      defaults.voiceShortcut ?? DEFAULT_VOICE_SHORTCUT,
+      true,
+    ),
   };
   return speech;
 }

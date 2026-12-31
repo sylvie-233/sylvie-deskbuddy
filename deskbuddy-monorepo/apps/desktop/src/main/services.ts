@@ -81,7 +81,7 @@ import type {
 import { IPC_CHANNELS } from './channels';
 import { loadAtlasAssets } from './atlasAssets';
 import { MockLlmClient } from './mockLlm';
-import { resolveShortcutAccelerator } from './paths';
+import { resolveShortcutAccelerator, resolveVoiceShortcutAccelerator } from './paths';
 
 const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
   fileSearchPlugin,
@@ -126,7 +126,7 @@ export class SafeStorageCipher implements SecretCipher {
 
 export interface AppSideEffects {
   setPetAlwaysOnTop(value: boolean): void;
-  applyShortcut(accelerator: string): void;
+  applyShortcut(accelerator: string, voiceAccelerator: string): void;
   refreshTray(): void;
 }
 
@@ -652,7 +652,12 @@ export class AppServices {
       await this.syncRegistryWithSettings(next);
       this.applySideEffects(() => this.sideEffects?.setPetAlwaysOnTop(next.pet?.alwaysOnTop !== false));
       this.applySideEffects(() => this.sideEffects?.refreshTray());
-      this.applySideEffects(() => this.sideEffects?.applyShortcut(resolveShortcutAccelerator(next.pet)));
+      this.applySideEffects(() =>
+        this.sideEffects?.applyShortcut(
+          resolveShortcutAccelerator(next.pet),
+          resolveVoiceShortcutAccelerator(next.speech),
+        ),
+      );
       this.applyAutoLaunch(next);
 
       const previousPayload = this.performancePayload;

@@ -486,6 +486,9 @@ describe('settings sections', () => {
     expect(html).toContain('name="idleChatterEnabled"');
     expect(html).toContain('语音识别提供方');
     expect(html).toContain('语音合成提供方');
+    expect(html).toContain('name="voiceShortcut"');
+    expect(html).toContain('全局语音输入快捷键');
+    expect(html).toContain('按住 Alt 说话');
     expect(html).toContain('系统语音识别（web-speech）');
     expect(html).toContain('DeepSeek 云端语音识别');
     expect(html).toContain('DeepSeek 云端语音合成');

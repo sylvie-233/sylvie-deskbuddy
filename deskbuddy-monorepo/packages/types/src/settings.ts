@@ -38,6 +38,11 @@ export interface SpeechSettings {
   speakChatReplies?: boolean;
   /** 是否允许角色待机时主动搭话/做小动作（缺省视为开启） */
   idleChatterEnabled?: boolean;
+  /**
+   * 全局语音输入快捷键（Electron accelerator，例如 Alt+V）。
+   * 按一次开始录音、再按一次结束并转写；留空字符串表示禁用全局热键（聊天窗内仍可按住 Alt 说话）。
+   */
+  voiceShortcut?: string;
 }
 
 export interface PersonalitySettings {

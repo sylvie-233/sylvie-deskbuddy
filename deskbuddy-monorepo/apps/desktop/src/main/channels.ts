@@ -39,6 +39,8 @@ export const IPC_CHANNELS = {
   petReportMood: 'pet:report-mood',
   petToggleChat: 'pet:toggle-chat',
   petShowChat: 'pet:show-chat',
+  petTriggerVoice: 'pet:trigger-voice',
+  petVoiceHotkey: 'pet:voice-hotkey',
 
   // memory
   memoryList: 'memory:list',

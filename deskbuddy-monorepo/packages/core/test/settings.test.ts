@@ -78,6 +78,7 @@ describe('normalizeAppSettings', () => {
       speechBaseUrl: '',
       speakChatReplies: true,
       idleChatterEnabled: true,
+      voiceShortcut: 'Alt+V',
     });
     expect(result.personality).toEqual({ name: '小助手', persona: '温柔', greeting: '你好' });
     expect(result.privacy).toEqual({ privacyMode: true, uploadDocumentConfirmed: false, logSavingEnabled: true });
@@ -171,6 +172,10 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ speech: { speakChatReplies: 'yes' } }).speech.speakChatReplies).toBe(true);
     expect(normalizeAppSettings({ speech: { idleChatterEnabled: 0 } }).speech.idleChatterEnabled).toBe(true);
     expect(normalizeAppSettings({ speech: { asrProvider: 'cloud' } }).speech.asrProvider).toBe('web-speech');
+    expect(normalizeAppSettings({ speech: { voiceShortcut: '  Alt+Q  ' } }).speech.voiceShortcut).toBe('Alt+Q');
+    expect(normalizeAppSettings({ speech: { voiceShortcut: '' } }).speech.voiceShortcut).toBe('');
+    expect(normalizeAppSettings({ speech: { voiceShortcut: 123 } }).speech.voiceShortcut).toBe('Alt+V');
+    expect(normalizeAppSettings({}).speech.voiceShortcut).toBe('Alt+V');
   });
 
   it('normalizes DeepSeek speech settings', () => {

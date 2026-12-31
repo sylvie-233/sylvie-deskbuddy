@@ -115,6 +115,10 @@ export interface PetApi {
   toggleChat(): void;
   /** 显示并聚焦对话窗口（宠物窗语音/交互后拉起） */
   showChat(): void;
+  /** 拉起对话窗并触发一次语音输入（开始/结束录音），宠物窗麦克风按钮使用 */
+  triggerVoice(): void;
+  /** 订阅全局语音快捷键或宠物窗触发的语音输入事件（对话窗使用） */
+  onVoiceHotkey(callback: () => void): () => void;
 }
 
 /** Preload 通过 contextBridge 暴露给渲染进程的白名单 API：window.deskBuddy */

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import type { WebContents, WebPreferences } from 'electron';
 import type { AppServices } from './services';
+import { IPC_CHANNELS } from './channels';
 import { createSecurityPolicy, hardenWebContents, installSessionSecurity } from './security';
 import type { SecurityPolicy } from './security';
 import { WindowStateStore } from './windowState';
@@ -66,6 +67,7 @@ export class WindowManager {
   private settingsReady = false;
 
   private pendingShowChat = false;
+  private pendingVoiceHotkey = false;
   private pendingShowSettings = false;
 
   private moveRemainderX = 0;
@@ -281,12 +283,14 @@ export class WindowManager {
         if (!win.isVisible()) win.show();
         win.focus();
       }
+      this.flushPendingVoiceHotkey();
     });
 
     win.on('close', (event) => {
       if (this.lifecycle.quitting) return;
       event.preventDefault();
       this.pendingShowChat = false;
+      this.pendingVoiceHotkey = false;
       if (!win.isDestroyed()) win.hide();
     });
     win.on('closed', () => {
@@ -294,6 +298,7 @@ export class WindowManager {
         this.chatWindow = null;
         this.chatReady = false;
         this.pendingShowChat = false;
+        this.pendingVoiceHotkey = false;
       }
     });
 
@@ -314,6 +319,34 @@ export class WindowManager {
     if (win.isMinimized()) win.restore();
     if (!win.isVisible()) win.show();
     win.focus();
+    this.flushPendingVoiceHotkey();
+  }
+
+  /**
+   * 拉起对话窗并通知其触发语音输入（全局语音快捷键 / 宠物窗麦克风按钮）。
+   * 对话窗尚未就绪时先记录，待 ready-to-show 后补发。
+   */
+  triggerVoiceShortcut(): void {
+    if (this.lifecycle.quitting) return;
+    this.pendingVoiceHotkey = true;
+    this.showChat();
+    this.flushPendingVoiceHotkey();
+  }
+
+  private flushPendingVoiceHotkey(): void {
+    if (!this.pendingVoiceHotkey) return;
+    const win = this.chatWindow;
+    if (!win || win.isDestroyed() || !this.chatReady) return;
+    this.pendingVoiceHotkey = false;
+    // 稍微延迟，确保新建对话窗的 React 订阅已完成（首次打开时 ready-to-show 与 effect 注册存在竞态）
+    setTimeout(() => {
+      if (win.isDestroyed() || this.chatWindow !== win) return;
+      try {
+        win.webContents.send(IPC_CHANNELS.petVoiceHotkey);
+      } catch {
+        // 忽略发送失败
+      }
+    }, 80);
   }
 
   toggleChat(): void {

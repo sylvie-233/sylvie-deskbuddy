@@ -332,6 +332,9 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   on(IPC_CHANNELS.petShowChat, () => {
     windows.showChat();
   });
+  on(IPC_CHANNELS.petTriggerVoice, () => {
+    windows.triggerVoiceShortcut();
+  });
 
   return {
     abortChats(): void {

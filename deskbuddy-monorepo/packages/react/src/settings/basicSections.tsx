@@ -279,6 +279,7 @@ export function SpeechSettingsSection({
   const ttsVoiceId: TtsVoiceId = value?.ttsVoiceId === 'tide' ? 'tide' : 'stella';
   const ttsFilterMarkdown = value?.ttsFilterMarkdown !== false;
   const speechBaseUrl = typeof value?.speechBaseUrl === 'string' ? value.speechBaseUrl : '';
+  const voiceShortcut = typeof value?.voiceShortcut === 'string' ? value.voiceShortcut : '';
 
   const asrUnavailable = availability !== undefined && availability.asr === false;
   const ttsUnavailable = availability !== undefined && availability.tts === false;
@@ -447,6 +448,27 @@ export function SpeechSettingsSection({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="db-field db-field--full">
+          <label className="db-field__label" htmlFor={`${uid}-voice-shortcut`}>
+            全局语音输入快捷键
+          </label>
+          <input
+            id={`${uid}-voice-shortcut`}
+            name="voiceShortcut"
+            className="db-input"
+            type="text"
+            value={voiceShortcut}
+            onChange={(event) => onChange({ voiceShortcut: event.target.value })}
+            placeholder="Alt+V"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <span className="db-field__hint">
+            使用 Electron accelerator 格式，例如 Alt+V：在任意窗口按一下开始录音、再按一下结束并转写发送；
+            留空表示禁用全局热键（聊天窗内仍可按住 Alt 说话）。麦克风首次授权需在聊天窗内完成。
+          </span>
         </div>
 
         {ttsProvider === 'web-speech' ? (

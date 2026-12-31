@@ -275,7 +275,11 @@ export function PetWindow() {
   const handleToggleMic = () => {
     setChatOpen(true);
     try {
-      window.deskBuddy.pet.showChat();
+      if (typeof window.deskBuddy.pet.triggerVoice === 'function') {
+        window.deskBuddy.pet.triggerVoice();
+      } else {
+        window.deskBuddy.pet.showChat();
+      }
     } catch {
       // 忽略 IPC 异常
     }
