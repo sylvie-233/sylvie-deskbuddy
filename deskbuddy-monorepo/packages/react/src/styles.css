@@ -1202,6 +1202,61 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: padding var(--db-transition-fast);
+}
+
+/* 紧凑输入条：空内容且未聚焦时收起为单行胶囊，点击或聚焦后展开 */
+.db-chat__composer--compact {
+  padding: 8px 10px 10px;
+  gap: 0;
+}
+
+.db-chat__composer--compact .db-chat__input-row {
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 14px;
+  border: 1px solid var(--db-color-border);
+  border-radius: 999px;
+  background: var(--db-color-surface);
+  transition:
+    border-color var(--db-transition-fast),
+    box-shadow var(--db-transition-fast),
+    background var(--db-transition-fast);
+}
+
+.db-chat__composer--compact .db-chat__input-row:hover {
+  border-color: var(--db-color-primary);
+  background: var(--db-color-surface-strong);
+}
+
+.db-chat__composer--compact .db-chat__textarea {
+  min-height: 36px;
+  max-height: 36px;
+  height: 36px;
+  padding: 8px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-chat__composer--compact .db-chat__textarea:focus {
+  border: none;
+  box-shadow: none;
+}
+
+.db-chat__composer--compact .db-chat__quick-actions,
+.db-chat__composer--compact .db-chat__footer-hint,
+.db-chat__composer--compact .db-chat__send {
+  display: none;
+}
+
+.db-chat__composer--compact .db-chat__mic {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
 }
 
 .db-chat__listening {

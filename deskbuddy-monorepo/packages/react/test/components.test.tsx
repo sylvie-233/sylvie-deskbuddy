@@ -357,6 +357,24 @@ describe('ChatPanel', () => {
     expect(html).not.toContain('db-chat__mic--active');
   });
 
+  it('collapses the composer into a compact bar when idle and expands it when active', () => {
+    const idle = renderToStaticMarkup(<ChatPanel {...baseProps} />);
+    expect(idle).toContain('db-chat__composer--compact');
+    expect(idle).toContain('data-compact="true"');
+    expect(idle).toContain('长按 Alt 说话，松开发送');
+    expect(idle).toContain('aria-label="消息输入"');
+
+    const withInput = renderToStaticMarkup(<ChatPanel {...baseProps} input="在吗" />);
+    expect(withInput).not.toContain('db-chat__composer--compact');
+    expect(withInput).toContain('data-compact="false"');
+
+    const listening = renderToStaticMarkup(
+      <ChatPanel {...baseProps} listening onToggleMic={noop} />,
+    );
+    expect(listening).not.toContain('db-chat__composer--compact');
+    expect(listening).toContain('正在聆听…');
+  });
+
   it('renders disabled state and custom placeholder', () => {
     const html = renderToStaticMarkup(
       <ChatPanel {...baseProps} disabled placeholder="请稍候" className="custom-chat" />,

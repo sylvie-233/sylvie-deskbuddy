@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import type { AppError, ChatMessage, ErrorCode } from '@deskbuddy/types';
 import { CloseIcon, MicIcon, MicOffIcon, PlusIcon, SendIcon, SparkleIcon, StopIcon } from './icons';
 
@@ -86,6 +86,7 @@ function normalizeMessages(messages: ChatMessage[]): ChatMessage[] {
 const NEAR_BOTTOM_PX = 56;
 const TEXTAREA_MIN_HEIGHT = 52;
 const TEXTAREA_MAX_HEIGHT = 160;
+const TEXTAREA_COMPACT_HEIGHT = 36;
 
 /**
  * 聊天面板：消息列表、流式回复、错误横幅与输入区。
@@ -121,6 +122,7 @@ export function ChatPanel({
   const nearBottomRef = useRef(true);
   const prevMessageCountRef = useRef(0);
   const [nearBottom, setNearBottom] = useState(true);
+  const [focused, setFocused] = useState(false);
   const safeMessages = normalizeMessages(messages);
   const streamText = typeof streamingText === 'string' ? streamingText : '';
   const showEmpty =
@@ -134,6 +136,8 @@ export function ChatPanel({
       )
     : [];
   const showScrollButton = !nearBottom && (safeMessages.length > 0 || streaming || streamText.length > 0);
+  // 紧凑输入条：无内容、未聚焦且未在聆听时收起，把空间留给消息列表
+  const compact = !focused && input.length === 0 && !listening;
 
   const scrollToBottom = useCallback(() => {
     const node = listRef.current;
@@ -162,27 +166,16 @@ export function ChatPanel({
     }
   }, [messages, streamingText, streaming, toolCards]);
 
-  // 输入框随内容自动增高
+  // 输入框随内容自动增高；紧凑态固定单行高度，展开后再按内容增高
   useEffect(() => {
     const node = textareaRef.current;
     if (!node) return;
     node.style.height = 'auto';
-    const next = Math.min(TEXTAREA_MAX_HEIGHT, Math.max(TEXTAREA_MIN_HEIGHT, node.scrollHeight));
+    const minHeight = compact ? TEXTAREA_COMPACT_HEIGHT : TEXTAREA_MIN_HEIGHT;
+    const maxHeight = compact ? TEXTAREA_COMPACT_HEIGHT : TEXTAREA_MAX_HEIGHT;
+    const next = Math.min(maxHeight, Math.max(minHeight, node.scrollHeight));
     node.style.height = `${next}px`;
-  }, [input]);
-
-  // 挂载与回复结束（或重新启用）后聚焦输入框，方便连续对话
-  useEffect(() => {
-    if (disabled) return;
-    const node = textareaRef.current;
-    if (!node) return;
-    if (streaming) return;
-    try {
-      node.focus({ preventScroll: true });
-    } catch {
-      // 忽略聚焦异常
-    }
-  }, [disabled, streaming]);
+  }, [input, compact]);
 
   const handleScroll = () => {
     const node = listRef.current;
@@ -194,14 +187,37 @@ export function ChatPanel({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 输入法组词期间不拦截 Esc/回车（兼容部分浏览器的 keyCode 229）
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      if (input.length > 0) {
+        event.preventDefault();
+        onInputChange('');
+        return;
+      }
+      if (focused) {
+        event.preventDefault();
+        textareaRef.current?.blur();
+      }
+      return;
+    }
     if (event.key !== 'Enter' || event.shiftKey) return;
     // 带修饰键的回车不触发发送（便于输入或快捷键组合）
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    // 输入法组词中的回车不触发发送（兼容部分浏览器的 keyCode 229）
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!canSend || streaming) return;
     onSend();
+    // 发送后收起输入条，把视线还给对话内容
+    textareaRef.current?.blur();
+  };
+
+  // 点击紧凑输入条空白处时聚焦输入框
+  const handleRowMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('button, textarea')) return;
+    event.preventDefault();
+    textareaRef.current?.focus();
   };
 
   const handleQuickAction = (prompt: string) => {
@@ -369,7 +385,10 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      <div className="db-chat__composer">
+      <div
+        className={cx('db-chat__composer', compact && 'db-chat__composer--compact')}
+        data-compact={compact ? 'true' : 'false'}
+      >
         {listening ? (
           <div className="db-chat__listening" role="status" aria-live="polite">
             <span className="db-chat__listening-dot" aria-hidden="true" />
@@ -392,15 +411,17 @@ export function ChatPanel({
             ))}
           </div>
         ) : null}
-        <div className="db-chat__input-row">
+        <div className="db-chat__input-row" onMouseDown={handleRowMouseDown}>
           <textarea
             ref={textareaRef}
             className="db-textarea db-chat__textarea"
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={handleKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             placeholder={placeholder}
-            rows={2}
+            rows={compact ? 1 : 2}
             disabled={disabled}
             aria-label="消息输入"
             name="chat-input"
@@ -422,7 +443,7 @@ export function ChatPanel({
                     ? '当前环境不支持语音输入'
                     : listening
                       ? '停止语音输入'
-                      : '开始语音输入'
+                      : '开始语音输入（也可长按 Alt 说话，松开发送）'
                 }
               >
                 {micAvailable === false ? <MicOffIcon size={18} /> : <MicIcon size={18} />}
@@ -458,6 +479,10 @@ export function ChatPanel({
           <span>Enter 发送</span>
           <span aria-hidden="true">·</span>
           <span>Shift+Enter 换行</span>
+          <span aria-hidden="true">·</span>
+          <span>长按 Alt 说话，松开发送</span>
+          <span aria-hidden="true">·</span>
+          <span>Esc 收起</span>
         </div>
       </div>
     </section>

@@ -820,7 +820,7 @@ export function ChatWindow() {
           onDismissError={dismissError}
           sessionTitle={activeSession?.title || '新对话'}
           toolCards={toolCardsNode}
-          placeholder="和 Sylvie 说点什么…（Enter 发送，按住 Alt 说话）"
+          placeholder="和 Sylvie 说点什么…（按住 Alt 说话）"
           disabled={disabled}
           quickActions={QUICK_ACTIONS}
           onQuickAction={handleQuickAction}
