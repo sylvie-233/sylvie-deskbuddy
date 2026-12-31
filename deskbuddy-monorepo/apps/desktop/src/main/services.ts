@@ -12,6 +12,7 @@ import {
   loadPerformanceConfig,
   mergePerformanceTuning,
   normalizeAppSettings,
+  toAppError,
   toPublicSettings,
   validatePathAccess,
 } from '@deskbuddy/core';
@@ -40,6 +41,11 @@ import { petExpressionPlugin } from '@deskbuddy/plugin-pet-expression';
 import { memoryPlugin } from '@deskbuddy/plugin-memory';
 import { LocalStorage } from '@deskbuddy/storage';
 import type { SecretCipher } from '@deskbuddy/storage';
+import {
+  normalizeDeepSeekTtsVoice,
+  synthesizeDeepSeekSpeech,
+  transcribeDeepSeekSpeech,
+} from '@deskbuddy/speech';
 import type {
   AgentStreamEvent,
   AppSettings,
@@ -68,6 +74,9 @@ import type {
   SessionEvent,
   SessionMeta,
   SettingsSnapshot,
+  SpeechServiceResult,
+  SpeechSynthesizeResultData,
+  SpeechTranscribeResultData,
 } from '@deskbuddy/types';
 import { IPC_CHANNELS } from './channels';
 import { loadAtlasAssets } from './atlasAssets';
@@ -843,6 +852,68 @@ export class AppServices {
       throw new BuddyError('PLUGIN_FAILED', '模型未返回摘要内容', { retriable: true });
     }
     return trimmed;
+  }
+
+  // ── 云端语音 API（DeepSeek TTS / ASR） ────────────────────
+
+  /** 语音服务 Base URL：优先语音专用地址，留空跟随模型 baseUrl */
+  private resolveSpeechBaseUrl(): string {
+    const configured = typeof this.settings.speech.speechBaseUrl === 'string'
+      ? this.settings.speech.speechBaseUrl.trim()
+      : '';
+    return configured.length > 0 ? configured : this.settings.model.baseUrl;
+  }
+
+  /**
+   * DeepSeek 语音合成：由主进程携带加密存储的 API Key 调用 /v1/tools/tts，
+   * 返回 WAV 音频字节；错误统一以 { ok: false, error } 返回，保留错误码。
+   */
+  async synthesizeSpeech(rawRequest: unknown): Promise<SpeechServiceResult<SpeechSynthesizeResultData>> {
+    try {
+      const request = isRecord(rawRequest) ? rawRequest : {};
+      const text = typeof request.text === 'string' ? request.text : '';
+      const voiceId = normalizeDeepSeekTtsVoice(request.voiceId);
+      const filterMarkdown = request.filterMarkdown !== false;
+      const data = await synthesizeDeepSeekSpeech(text, {
+        apiKey: this.apiKey,
+        baseUrl: this.resolveSpeechBaseUrl(),
+        voiceId,
+        filterMarkdown,
+      });
+      return { ok: true, data };
+    } catch (error) {
+      return { ok: false, error: toAppError(error) };
+    }
+  }
+
+  /**
+   * DeepSeek 语音识别：接收渲染层录制的整段音频（16 位 PCM WAV 等），
+   * 由主进程以 multipart/form-data 上传 /v1/tools/asr 并返回文本。
+   */
+  async transcribeSpeech(rawRequest: unknown): Promise<SpeechServiceResult<SpeechTranscribeResultData>> {
+    try {
+      const request = isRecord(rawRequest) ? rawRequest : {};
+      const rawAudio = request.audio;
+      let audio: Uint8Array = new Uint8Array(0);
+      if (rawAudio instanceof Uint8Array) {
+        audio = new Uint8Array(rawAudio);
+      } else if (rawAudio instanceof ArrayBuffer) {
+        audio = new Uint8Array(rawAudio);
+      } else if (ArrayBuffer.isView(rawAudio)) {
+        audio = Uint8Array.from(
+          new Uint8Array(rawAudio.buffer, rawAudio.byteOffset, rawAudio.byteLength),
+        );
+      }
+      const mimeType = typeof request.mimeType === 'string' ? request.mimeType : undefined;
+      const fileName = typeof request.fileName === 'string' ? request.fileName : undefined;
+      const data = await transcribeDeepSeekSpeech(
+        { data: audio, mimeType, fileName },
+        { apiKey: this.apiKey, baseUrl: this.resolveSpeechBaseUrl() },
+      );
+      return { ok: true, data };
+    } catch (error) {
+      return { ok: false, error: toAppError(error) };
+    }
   }
 
   // ── 文件系统 API（授权目录内） ────────────────────────────

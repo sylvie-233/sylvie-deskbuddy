@@ -30,6 +30,11 @@ import type {
   SessionEvent,
   SessionMeta,
   SettingsSnapshot,
+  SpeechServiceResult,
+  SpeechSynthesizeRequest,
+  SpeechSynthesizeResultData,
+  SpeechTranscribeRequest,
+  SpeechTranscribeResultData,
 } from '@deskbuddy/types';
 import { IPC_CHANNELS } from '../main/channels';
 import type { AgentStreamEnvelope } from '../main/channels';
@@ -296,6 +301,24 @@ const api: DesktopApi = {
     },
     save(request: SaveSettingsRequest): Promise<SettingsSnapshot> {
       return invoke<SettingsSnapshot>(IPC_CHANNELS.settingsSave, request);
+    },
+  },
+  speech: {
+    synthesize(
+      request: SpeechSynthesizeRequest,
+    ): Promise<SpeechServiceResult<SpeechSynthesizeResultData>> {
+      return invoke<SpeechServiceResult<SpeechSynthesizeResultData>>(
+        IPC_CHANNELS.speechSynthesize,
+        request,
+      );
+    },
+    transcribe(
+      request: SpeechTranscribeRequest,
+    ): Promise<SpeechServiceResult<SpeechTranscribeResultData>> {
+      return invoke<SpeechServiceResult<SpeechTranscribeResultData>>(
+        IPC_CHANNELS.speechTranscribe,
+        request,
+      );
     },
   },
   fs: {

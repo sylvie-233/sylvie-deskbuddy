@@ -277,6 +277,10 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   handle(IPC_CHANNELS.settingsGet, () => services.getSnapshot());
   handle(IPC_CHANNELS.settingsSave, (_event, request: unknown) => services.saveSettings(request));
 
+  // speech（DeepSeek TTS/ASR）
+  handle(IPC_CHANNELS.speechSynthesize, (_event, request: unknown) => services.synthesizeSpeech(request));
+  handle(IPC_CHANNELS.speechTranscribe, (_event, request: unknown) => services.transcribeSpeech(request));
+
   // ── FS ───────────────────────────────────────────────────
 
   handle(IPC_CHANNELS.fsPickDirectory, (event) =>

@@ -48,6 +48,10 @@ export const IPC_CHANNELS = {
   memoryGetBond: 'memory:get-bond',
   memorySaveBond: 'memory:save-bond',
 
+  // speech（DeepSeek 云端 TTS/ASR，经主进程调用并复用加密存储的 API Key）
+  speechSynthesize: 'speech:synthesize',
+  speechTranscribe: 'speech:transcribe',
+
   // settings
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
