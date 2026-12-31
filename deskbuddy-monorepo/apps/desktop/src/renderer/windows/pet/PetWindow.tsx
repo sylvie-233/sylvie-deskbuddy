@@ -43,8 +43,10 @@ import {
   scriptHoldMs,
 } from '../../lib/performance';
 import {
+  characterModelAvailableActions,
   characterModelSignature,
   isValidCharacterModelPayload,
+  logCharacterModelActionWarnings,
   logCharacterModelDiagnostics,
 } from '../../lib/characterModel';
 import { SettingsAwareTtsProvider, readSpeechAvailability, speechSettingsFrom } from '../../lib/speech';
@@ -680,6 +682,7 @@ export function PetWindow() {
       if (disposed) return;
       logAtlasDiagnostics(atlasResult);
       logCharacterModelDiagnostics(modelResult);
+      const initialModel = isValidCharacterModelPayload(modelResult) ? modelResult : null;
 
       if (snapshotResult?.settings) {
         settingsRef.current = snapshotResult.settings;
@@ -721,6 +724,7 @@ export function PetWindow() {
         bond: initialBond,
         bus: petBus,
         placeholderAssets: true,
+        availableActions: characterModelAvailableActions(initialModel),
         onBondChange: (nextBond) => {
           if (disposed || !nextBond) return;
           const key = bondStateKey(nextBond);
@@ -758,6 +762,7 @@ export function PetWindow() {
 
       const runtime = new PerformanceRuntime(runtimeOptions);
       runtimeRef.current = runtime;
+      logCharacterModelActionWarnings(initialModel, runtime.pool.getCandidates());
 
       // 创建 Phaser 角色：模型包优先，其次图集，均不可用时回退程序化占位角色
       const createGameForAtlas = (
@@ -857,11 +862,14 @@ export function PetWindow() {
         if (signature === currentModelSignature) return;
         currentModelSignature = signature;
         currentModel = nextModel;
+        runtimeRef.current?.updateConfig({
+          availableActions: characterModelAvailableActions(nextModel),
+        });
+        logCharacterModelActionWarnings(nextModel, runtimeRef.current?.pool.getCandidates() ?? []);
         replaceGame(currentAtlas, currentModel);
       };
 
       const initialAtlas = isValidAtlasPayload(atlasResult) ? atlasResult : null;
-      const initialModel = isValidCharacterModelPayload(modelResult) ? modelResult : null;
       currentAtlas = initialAtlas;
       currentModel = initialModel;
       currentAtlasSignature = atlasPayloadSignature(initialAtlas);

@@ -5,7 +5,9 @@ import { AgentHost, PluginRegistry } from '@deskbuddy/agent-host';
 import {
   BuddyError,
   cloneAppSettings,
+  createActionCatalog,
   createId,
+  findUnavailableCandidateActions,
   isHiddenOrSystemPath,
   isPathInside,
   isRecord,
@@ -16,7 +18,7 @@ import {
   toPublicSettings,
   validatePathAccess,
 } from '@deskbuddy/core';
-import type { FileSortMode, ValidationIssue } from '@deskbuddy/core';
+import type { ActionCatalog, FileSortMode, ValidationIssue } from '@deskbuddy/core';
 import { OpenAICompatibleClient } from '@deskbuddy/llm';
 import type { ChatCompletionMessage, ChatCompletionRequest, LlmClient } from '@deskbuddy/llm';
 import { LocalMemoryService } from '@deskbuddy/memory';
@@ -325,6 +327,7 @@ export class AppServices {
   private performancePayload: PerformanceConfigPayload | null = null;
   private atlasLoad: Promise<AtlasAssetsPayload | null> | null = null;
   private characterModelLoad: Promise<CharacterModelPayload | null> | null = null;
+  private actionCatalog: ActionCatalog = createActionCatalog();
   private readonly pendingConfirms = new Map<string, ConfirmRequest>();
   private sideEffects: AppSideEffects | null = null;
   private settingsQueue: Promise<void> = Promise.resolve();
@@ -363,6 +366,7 @@ export class AppServices {
       storage: this.storage,
       getSettings: () => this.getFullSettings(),
       getPluginSettings: (pluginId) => this.getPluginSettingsMerged(pluginId),
+      getActionCatalog: () => this.actionCatalog,
       services: {
         openFile: (filePath) => this.openFile(filePath),
         openFolder: (folderPath) => this.openFolder(folderPath),
@@ -395,6 +399,8 @@ export class AppServices {
 
     await this.syncRegistryWithSettings(this.settings);
     await this.syncMemoryPersonality(this.settings);
+    // 先载入角色模型以建立动作目录，演出配置校验才能识别模型自定义动作
+    await this.getCharacterModelPayload();
     this.performancePayload = await this.computePerformancePayload(this.settings);
     // app ready 后按当前设置应用一次开机自启
     this.applyAutoLaunch(this.settings);
@@ -491,19 +497,33 @@ export class AppServices {
     config: { pool?: unknown; templates?: unknown; tuning?: unknown },
     settings: AppSettings,
   ): PerformanceConfigPayload {
-    const loaded = loadPerformanceConfig({
-      pool: config.pool,
-      templates: config.templates,
-      tuning: config.tuning,
-    });
+    const loaded = loadPerformanceConfig(
+      {
+        pool: config.pool,
+        templates: config.templates,
+        tuning: config.tuning,
+      },
+      { availableActions: this.actionCatalog.actions },
+    );
     const tuning: PerformanceTuning = mergePerformanceTuning(loaded.tuning, settings.performance);
+    const warnings = loaded.warnings.map(formatPerformanceIssue);
+    if (this.actionCatalog.hasModel) {
+      for (const unavailable of findUnavailableCandidateActions(
+        loaded.pool.candidates,
+        this.actionCatalog.playableActions,
+      )) {
+        warnings.push(
+          `pool.candidates: 候选「${unavailable.candidateId}」的动作「${unavailable.action}」未在当前角色模型中定义，演出时将被跳过`,
+        );
+      }
+    }
     return {
       pool: loaded.pool,
       templates: loaded.templates,
       tuning,
       loadedFrom: this.configDir,
       errors: loaded.errors.map(formatPerformanceIssue),
-      warnings: loaded.warnings.map(formatPerformanceIssue),
+      warnings,
     };
   }
 
@@ -565,12 +585,22 @@ export class AppServices {
 
   // ── 角色模型包（Live2D 式数据驱动模型，缺失返回 null，校验失败返回 invalid） ──
 
+  private refreshActionCatalog(payload: CharacterModelPayload | null): void {
+    const document = payload?.status === 'ready' && payload.document ? payload.document : null;
+    this.actionCatalog = createActionCatalog(document);
+  }
+
   getCharacterModelPayload(): Promise<CharacterModelPayload | null> {
     if (!this.characterModelLoad) {
-      const task = loadCharacterModel({ userDataDir: this.userDataDir }).catch((error: unknown) => {
-        console.warn('[deskbuddy] 加载角色模型包异常，回退图集/程序化占位角色：', errorMessage(error));
-        return null;
-      });
+      const task = loadCharacterModel({ userDataDir: this.userDataDir })
+        .catch((error: unknown) => {
+          console.warn('[deskbuddy] 加载角色模型包异常，回退图集/程序化占位角色：', errorMessage(error));
+          return null;
+        })
+        .then((payload) => {
+          this.refreshActionCatalog(payload);
+          return payload;
+        });
       this.characterModelLoad = task;
     }
     return this.characterModelLoad;
@@ -580,6 +610,13 @@ export class AppServices {
     // 仅 reload 时清空缓存（按方案 5.2）；文件监听 v1 不做
     this.characterModelLoad = null;
     const payload = await this.getCharacterModelPayload();
+    const previousPayload = this.performancePayload;
+    const nextPayload = await this.computePerformancePayload(this.settings);
+    this.performancePayload = nextPayload;
+    if (!previousPayload || !sameJson(previousPayload, nextPayload)) {
+      this.atlasLoad = null;
+      this.broadcast(IPC_CHANNELS.performanceConfig, nextPayload);
+    }
     this.broadcast(IPC_CHANNELS.characterModelUpdated, null);
     return payload;
   }

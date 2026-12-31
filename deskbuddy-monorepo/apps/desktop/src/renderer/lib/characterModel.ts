@@ -1,4 +1,5 @@
 import type { CharacterModelDocument, CharacterModelPayload } from '@deskbuddy/types';
+import { createActionCatalog, findUnavailableCandidateActions } from '@deskbuddy/core';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -116,4 +117,38 @@ export function logCharacterModelDiagnostics(payload: CharacterModelPayload | nu
         : '';
     console.info(`[PetWindow] 角色模型已加载：${modelId || payload.loadedFrom}`);
   }
+}
+
+
+/**
+ * 计算当前模型的演出可用动作集合：合法模型使用其 Motion 提供的 action 集合，
+ * 无模型/模型无效时回退内置 26 动作（与 core ActionCatalog.playableActions 口径一致）。
+ */
+export function characterModelAvailableActions(
+  payload: CharacterModelPayload | null | undefined,
+): readonly string[] {
+  const catalog = createActionCatalog(
+    isValidCharacterModelPayload(payload) ? payload.document : null,
+  );
+  return catalog.playableActions;
+}
+
+/**
+ * 找出候选池中当前模型未定义的动作并输出告警；无模型/模型无效时不做校验。
+ * 返回不可用候选列表，便于测试与调用方继续处理。
+ */
+export function logCharacterModelActionWarnings(
+  payload: CharacterModelPayload | null | undefined,
+  candidates: ReadonlyArray<{ id: string; action: string }>,
+): Array<{ candidateId: string; action: string }> {
+  if (!isValidCharacterModelPayload(payload)) return [];
+  const catalog = createActionCatalog(payload.document);
+  if (!catalog.hasModel) return [];
+  const unavailable = findUnavailableCandidateActions(candidates, catalog.playableActions);
+  for (const item of unavailable) {
+    console.warn(
+      `[PetWindow] 当前角色模型未定义动作「${item.action}」（候选「${item.candidateId}」），演出时将被跳过`,
+    );
+  }
+  return unavailable;
 }

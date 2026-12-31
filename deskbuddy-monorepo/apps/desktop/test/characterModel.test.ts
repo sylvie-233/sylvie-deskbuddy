@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CharacterModelDocument, CharacterModelPayload } from '@deskbuddy/types';
 import {
+  characterModelAvailableActions,
   characterModelSignature,
   isValidCharacterModelPayload,
+  logCharacterModelActionWarnings,
   logCharacterModelDiagnostics,
 } from '../src/renderer/lib/characterModel';
 
@@ -150,5 +152,56 @@ describe('角色模型诊断日志', () => {
       info.mockRestore();
       warn.mockRestore();
     }
+  });
+});
+
+describe('角色模型动态动作', () => {
+  function withMotions(
+    motions: Array<{ id: string; name?: string; action: string }>,
+  ): ReadyPayload {
+    const payload = makePayload();
+    return {
+      ...payload,
+      document: { ...payload.document, motions } as unknown as CharacterModelDocument,
+    } as ReadyPayload;
+  }
+
+  it('有模型时返回模型 Motion 动作集合，无模型/无效载荷回退内置 26 动作', () => {
+    const model = withMotions([
+      { id: 'm-look', name: '四处张望', action: 'look_around' },
+      { id: 'm-dance', action: 'dance' },
+    ]);
+    expect(characterModelAvailableActions(model)).toEqual(['look_around', 'dance']);
+    expect(characterModelAvailableActions(null)).toHaveLength(26);
+    expect(characterModelAvailableActions(makePayload({ status: 'invalid' }))).toHaveLength(26);
+    // 合法模型但无 Motion：模型模式不回退内置动作
+    expect(characterModelAvailableActions(withMotions([]))).toEqual([]);
+  });
+
+  it('候选池动作告警：仅模型模式检查，缺失动作逐条 console.warn 并返回', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const model = withMotions([
+      { id: 'm-look', action: 'look_around' },
+      { id: 'm-dance', action: 'dance' },
+    ]);
+    const candidates = [
+      { id: 'c1', action: 'look_around' },
+      { id: 'c2', action: 'wave' },
+      { id: 'c3', action: 'fly' },
+    ];
+    const unavailable = logCharacterModelActionWarnings(model, candidates);
+    expect(unavailable).toEqual([
+      { candidateId: 'c2', action: 'wave' },
+      { candidateId: 'c3', action: 'fly' },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('wave');
+    expect(String(warn.mock.calls[0]?.[0])).toContain('c2');
+
+    warn.mockClear();
+    expect(logCharacterModelActionWarnings(null, candidates)).toEqual([]);
+    expect(logCharacterModelActionWarnings(withMotions([]), candidates)).toHaveLength(3);
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
   });
 });
