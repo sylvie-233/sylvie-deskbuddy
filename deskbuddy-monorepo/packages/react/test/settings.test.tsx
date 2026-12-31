@@ -480,6 +480,10 @@ describe('settings sections', () => {
     expect(html).toContain('语音设置');
     expect(html).toContain('语音合成（TTS）');
     expect(html).toContain('语音识别（ASR）');
+    expect(html).toContain('朗读聊天回复');
+    expect(html).toContain('待机主动搭话与小动作');
+    expect(html).toContain('name="speakChatReplies"');
+    expect(html).toContain('name="idleChatterEnabled"');
     expect(html).toContain('语音识别提供方');
     expect(html).toContain('语音合成提供方');
     expect(html).toContain('系统语音识别（web-speech）');

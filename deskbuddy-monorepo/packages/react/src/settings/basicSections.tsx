@@ -256,6 +256,8 @@ export function SpeechSettingsSection({
   const uid = useId();
   const asrEnabled = value?.asrEnabled !== false;
   const ttsEnabled = value?.ttsEnabled === true;
+  const speakChatReplies = value?.speakChatReplies !== false;
+  const idleChatterEnabled = value?.idleChatterEnabled !== false;
   const rate =
     typeof value?.rate === 'number' && Number.isFinite(value.rate)
       ? Math.min(2, Math.max(0.5, value.rate))
@@ -339,7 +341,45 @@ export function SpeechSettingsSection({
           </span>
           <span className="db-switch__label">
             <span className="db-switch__title">语音合成（TTS）</span>
-            <span className="db-switch__desc">开启后角色回复会同步语音播报。</span>
+            <span className="db-switch__desc">
+              开启后角色台词、待机互动与聊天回复会同步语音播报。
+            </span>
+          </span>
+        </label>
+
+        <label className="db-switch db-switch--card">
+          <input
+            type="checkbox"
+            name="speakChatReplies"
+            checked={speakChatReplies}
+            onChange={(event) => onChange({ speakChatReplies: event.target.checked })}
+          />
+          <span className="db-switch__track" aria-hidden="true">
+            <span className="db-switch__thumb" />
+          </span>
+          <span className="db-switch__label">
+            <span className="db-switch__title">朗读聊天回复</span>
+            <span className="db-switch__desc">
+              聊天回复会在宠物气泡中展示并朗读（需同时开启语音合成）。
+            </span>
+          </span>
+        </label>
+
+        <label className="db-switch db-switch--card">
+          <input
+            type="checkbox"
+            name="idleChatterEnabled"
+            checked={idleChatterEnabled}
+            onChange={(event) => onChange({ idleChatterEnabled: event.target.checked })}
+          />
+          <span className="db-switch__track" aria-hidden="true">
+            <span className="db-switch__thumb" />
+          </span>
+          <span className="db-switch__label">
+            <span className="db-switch__title">待机主动搭话与小动作</span>
+            <span className="db-switch__desc">
+              空闲时会主动说说话、做个小动作；关闭后保持安静待机。
+            </span>
           </span>
         </label>
 
