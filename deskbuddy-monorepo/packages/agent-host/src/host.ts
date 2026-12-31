@@ -12,11 +12,12 @@ import {
   isRecord,
   performanceEventForState,
   toAppError,
+  detectPerformanceCommand,
   toPublicSettings,
   truncateHistory,
   validateToolArgs,
 } from '@deskbuddy/core';
-import type { ValidationIssue } from '@deskbuddy/core';
+import type { PerformanceCommandIntent, ValidationIssue } from '@deskbuddy/core';
 import type {
   ChatCompletionMessage,
   ChatCompletionRequest,
@@ -367,13 +368,29 @@ export class AgentHost {
     };
 
     emitEvent({ type: 'start', streamId, sessionId, userMessage });
-    emitEvent({ type: 'phase', streamId, state: 'thinking', event: 'thinking' });
 
     // 尽早落盘用户消息，保证崩溃/失败后历史仍保留
     session.messages.push(userMessage);
     session.updatedAt = startAt;
     session.messageCount = session.messages.length;
     await this.safeSaveSession(session);
+
+    // 表演短指令（如「跳个舞」「比心」）：不调用模型，直接让角色演出并回复台词
+    const commandIntent = detectPerformanceCommand(trimmed);
+    if (commandIntent) {
+      await this.finishPerformanceCommand({
+        intent: commandIntent,
+        session,
+        streamId,
+        trimmed,
+        startAt,
+        emit,
+        signal,
+      });
+      return;
+    }
+
+    emitEvent({ type: 'phase', streamId, state: 'thinking', event: 'thinking' });
 
     // 记忆召回（隐私模式下不读取、不注入）
     let memories: MemoryEntry[] = [];
@@ -1389,6 +1406,78 @@ export class AgentHost {
       this.safeEmit(emit, phase);
       this.safeOnPetHint(hint);
     }
+  }
+
+  /**
+   * 表演短指令的本地快速路径：
+   * - 不调用模型、不消耗 API Key，离线也能演出；
+   * - 依次发出 perform（动作/情绪/特效）、chunk（台词）、done（落盘助手消息）；
+   * - 写入会话与轨迹，保持历史完整与失败计数清理。
+   */
+  private async finishPerformanceCommand(params: {
+    intent: PerformanceCommandIntent;
+    session: ChatSession;
+    streamId: string;
+    trimmed: string;
+    startAt: number;
+    emit: (event: AgentStreamEvent) => void;
+    signal?: AbortSignal;
+  }): Promise<void> {
+    const { intent, session, streamId, trimmed, emit, signal } = params;
+    if (signal?.aborted) {
+      await this.finishCancelled({ session, sessionId: session.id, streamId, emit });
+      return;
+    }
+    const doneAt = this.nowMs();
+    const assistantMessage: ChatMessage = {
+      id: createId('msg'),
+      role: 'assistant',
+      content: intent.line,
+      createdAt: doneAt,
+    };
+    session.messages.push(assistantMessage);
+    session.updatedAt = doneAt;
+    if (!session.title || session.title === '新会话') {
+      session.title = trimmed.slice(0, 24);
+    }
+    session.messageCount = session.messages.length;
+    await this.safeSaveSession(session);
+    this.failureCounts.delete(session.id);
+
+    await this.safeTrace(session.id, {
+      type: 'pet_state',
+      payload: {
+        state: 'success',
+        action: intent.action,
+        emotion: intent.emotion,
+        ...(intent.intensity !== undefined ? { intensity: intent.intensity } : {}),
+      },
+      at: this.nowMs(),
+    });
+
+    const performEvent: AgentStreamEvent = {
+      type: 'perform',
+      streamId,
+      action: intent.action,
+      emotion: intent.emotion,
+      label: intent.label,
+    };
+    if (intent.effect !== undefined) performEvent.effect = intent.effect;
+    if (intent.intensity !== undefined) performEvent.intensity = intent.intensity;
+    this.safeEmit(emit, performEvent);
+    this.safeEmit(emit, { type: 'chunk', streamId, delta: intent.line });
+    this.safeEmit(emit, {
+      type: 'done',
+      streamId,
+      sessionId: session.id,
+      message: assistantMessage,
+    });
+    this.safeOnPetHint({
+      state: 'success',
+      action: intent.action,
+      emotion: intent.emotion,
+      ...(intent.intensity !== undefined ? { intensity: intent.intensity } : {}),
+    });
   }
 
   private async finishCancelled(params: {

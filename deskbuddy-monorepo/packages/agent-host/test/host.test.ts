@@ -1454,3 +1454,78 @@ describe('AgentHost.chat', () => {
     expect(saved?.title).toBe('在吗');
   });
 });
+
+describe('AgentHost.chat 表演短指令', () => {
+  afterEach(cleanupHarnesses);
+
+  it('识别表演指令时不调用模型，直接发出 perform/chunk/done 并落盘会话', async () => {
+    const harness = await createHarness({ handlers: [] });
+    await harness.host.chat({ sessionId: 'perform-session', message: '跳个舞' }, harness.emit);
+
+    expect(harness.llm.requests).toHaveLength(0);
+    expect(harness.memory.recall).not.toHaveBeenCalled();
+    expect(harness.events.map((event) => event.type)).toEqual(['start', 'perform', 'chunk', 'done']);
+
+    const perform = first(eventsOfType(harness.events, 'perform'));
+    expect(perform.action).toBe('dance');
+    expect(perform.emotion).toBe('excited');
+    expect(perform.effect).toBe('music');
+    expect(perform.label).toBe('跳舞');
+    expect(perform.intensity).toBeGreaterThan(0);
+
+    const chunk = first(eventsOfType(harness.events, 'chunk'));
+    expect(chunk.delta).toBe('好呀～看我的舞步！♪');
+    const done = first(eventsOfType(harness.events, 'done'));
+    expect(done.message.role).toBe('assistant');
+    expect(done.message.content).toBe('好呀～看我的舞步！♪');
+    expect(eventsOfType(harness.events, 'phase')).toHaveLength(0);
+
+    expect(harness.petHints).toContainEqual(
+      expect.objectContaining({ state: 'success', action: 'dance', emotion: 'excited' }),
+    );
+
+    const session = await harness.storage.storage.getSession('perform-session');
+    expect(session?.title).toBe('跳个舞');
+    expect(session?.messageCount).toBe(2);
+    expect(session?.messages.map((message) => [message.role, message.content])).toEqual([
+      ['user', '跳个舞'],
+      ['assistant', '好呀～看我的舞步！♪'],
+    ]);
+    expect(session?.messages[1]?.createdAt).toBe(1735689600000);
+
+    const trace = await harness.storage.storage.readTrace('perform-session');
+    expect(trace.map((event) => event.type)).toEqual(['pet_state']);
+    expect(harness.host.failureCount('perform-session')).toBe(0);
+  });
+
+  it('带任务关键词的请求仍走模型对话，不误触发演出', async () => {
+    const harness = await createHarness({
+      handlers: [scriptEvents(textEvents('找到了相关视频。', 2))],
+    });
+    await harness.host.chat({ sessionId: 'task-session', message: '帮我找一下跳舞的视频' }, harness.emit);
+    expect(harness.llm.requests).toHaveLength(1);
+    expect(eventsOfType(harness.events, 'perform')).toHaveLength(0);
+    expect(eventsOfType(harness.events, 'phase').map((phase) => phase.state)).toEqual([
+      'thinking',
+      'success',
+    ]);
+    const done = first(eventsOfType(harness.events, 'done'));
+    expect(done.message.content).toBe('找到了相关视频。');
+  });
+
+  it('已中止的请求不会播放表演指令', async () => {
+    const harness = await createHarness({ handlers: [] });
+    const controller = new AbortController();
+    controller.abort();
+    await harness.host.chat(
+      { sessionId: 'abort-perform', message: '比心' },
+      harness.emit,
+      { signal: controller.signal },
+    );
+    expect(harness.llm.requests).toHaveLength(0);
+    expect(eventsOfType(harness.events, 'perform')).toHaveLength(0);
+    expect(eventsOfType(harness.events, 'cancelled')).toHaveLength(1);
+    const session = await harness.storage.storage.getSession('abort-perform');
+    expect(session?.messages.map((message) => message.role)).toEqual(['user']);
+  });
+});
