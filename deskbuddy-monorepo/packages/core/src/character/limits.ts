@@ -1,3 +1,6 @@
+/** 角色模型文件当前写出的格式版本（1.x；1.0 文档向后兼容，编辑器/导出升级到 1.1） */
+export const CHARACTER_MODEL_FORMAT_VERSION = '1.1.0';
+
 /** 角色模型包 v1 上限（与文档 3.14 保持一致） */
 export const CHARACTER_MODEL_LIMITS = {
   formatMajor: 1,

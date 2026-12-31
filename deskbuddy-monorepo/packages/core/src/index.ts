@@ -34,3 +34,4 @@ export * from './character/motionMixer';
 export * from './character/expressionMixer';
 export * from './character/physics';
 export * from './character/characterRuntime';
+export * from './character/clipping';

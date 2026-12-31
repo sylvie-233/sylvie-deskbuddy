@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { CharacterParameterState } from '@deskbuddy/core';
+import { CharacterParameterState, clipMeshByMask } from '@deskbuddy/core';
 import type { MotionSelectContext } from '@deskbuddy/core';
 import type {
   CharacterArtMesh,
@@ -211,11 +211,21 @@ export interface CharacterModelRuntimeOptions {
   alpha?: number;
 }
 
+interface MeshMaskInfo {
+  poseIndex: number;
+  uv: readonly number[];
+  indices: readonly number[];
+}
+
 interface MeshEntry {
   gameObject: Phaser.GameObjects.Mesh2D;
   vertices: number[];
   poseIndex: number;
   opacity: number;
+  uv: readonly number[];
+  indices: readonly number[];
+  /** 遮挡蒙版（E-25）：每帧按蒙版网格三角形裁剪当前网格几何 */
+  mask: MeshMaskInfo | null;
 }
 
 /**
@@ -303,14 +313,37 @@ export class CharacterModelRuntime {
 
       const pose = state.evaluatePose();
       const compiledMeshes = state.compiled.meshes;
+      const meshIndexById = new Map<string, number>();
+      compiledMeshes.forEach((compiled, meshIndex) => {
+        meshIndexById.set(compiled.mesh.id, meshIndex);
+      });
       for (let index = 0; index < compiledMeshes.length; index += 1) {
         const compiled = compiledMeshes[index];
         if (!compiled) continue;
         const mesh = compiled.mesh;
+        // 遮罩网格仅用于裁剪其他网格，不创建 Mesh2D（E-25）
+        if (mesh.isMask === true) continue;
         const textureKey = imageKeys.get(mesh.image);
         if (!textureKey) throw new Error(`网格引用了不存在的图片：${mesh.image}`);
         const poseVertices = pose.meshVertices[index];
         if (!poseVertices) throw new Error(`网格姿态数据缺失：${mesh.id}`);
+        let mask: MeshMaskInfo | null = null;
+        if (mesh.mask) {
+          const maskIndex = meshIndexById.get(mesh.mask.meshId);
+          const maskCompiled = maskIndex !== undefined ? compiledMeshes[maskIndex] : undefined;
+          if (
+            maskIndex !== undefined &&
+            maskIndex !== index &&
+            maskCompiled &&
+            maskCompiled.mesh.isMask === true
+          ) {
+            mask = {
+              poseIndex: maskIndex,
+              uv: maskCompiled.mesh.uv,
+              indices: maskCompiled.mesh.indices,
+            };
+          }
+        }
         const vertices = buildCharacterMeshVertices(mesh.uv, poseVertices, fit);
         const indices = buildCharacterMeshIndices(mesh.indices);
         const gameObject = scene.add.mesh2d(
@@ -330,6 +363,9 @@ export class CharacterModelRuntime {
           vertices,
           poseIndex: index,
           opacity: mesh.opacity,
+          uv: mesh.uv,
+          indices: mesh.indices,
+          mask,
         });
       }
 
@@ -445,7 +481,30 @@ export class CharacterModelRuntime {
     for (const entry of this.meshes) {
       const poseVertices = pose.meshVertices[entry.poseIndex];
       if (!poseVertices) continue;
-      updateCharacterMeshVertices(entry.vertices, poseVertices, this.fit);
+      if (!entry.mask) {
+        updateCharacterMeshVertices(entry.vertices, poseVertices, this.fit);
+        continue;
+      }
+      const maskVertices = pose.meshVertices[entry.mask.poseIndex];
+      if (!maskVertices) continue;
+      const clipped = clipMeshByMask(
+        { vertices: poseVertices, uv: entry.uv, indices: entry.indices },
+        { vertices: maskVertices, uv: entry.mask.uv, indices: entry.mask.indices },
+      );
+      if (clipped.indices.length < 3) {
+        // 与蒙版无交集：清空顶点/索引并隐藏，避免绘制残留
+        entry.vertices = [];
+        entry.gameObject.vertices = [];
+        entry.gameObject.indices = [];
+        entry.gameObject.setVisible(false);
+        continue;
+      }
+      const vertices = buildCharacterMeshVertices(clipped.uv, clipped.vertices, this.fit);
+      const indices = buildCharacterMeshIndices(clipped.indices);
+      entry.vertices = vertices;
+      entry.gameObject.vertices = vertices;
+      entry.gameObject.indices = indices;
+      entry.gameObject.setVisible(true);
     }
     if (this.onEvent) {
       for (const event of result.events) {

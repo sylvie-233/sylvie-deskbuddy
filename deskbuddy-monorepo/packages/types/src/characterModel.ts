@@ -45,6 +45,12 @@ export interface CharacterArtMeshKeyform {
 
 export type CharacterBlendMode = 'normal' | 'add' | 'multiply' | 'screen';
 
+/** 裁剪遮罩引用：使用 isMask 网格的几何区域裁剪当前 ArtMesh */
+export interface CharacterArtMeshMask {
+  /** 遮罩 ArtMesh 的 id（目标网格必须声明 isMask: true） */
+  meshId: string;
+}
+
 /** ArtMesh：带 UV 与三角拓扑的分层网格 */
 export interface CharacterArtMesh {
   id: string;
@@ -61,6 +67,10 @@ export interface CharacterArtMesh {
   indices: number[];
   bindings?: CharacterBinding[];
   keyforms?: CharacterArtMeshKeyform[];
+  /** 遮罩网格：仅用于裁剪其他网格，不直接绘制（formatVersion 1.1+） */
+  isMask?: boolean;
+  /** 遮罩引用：使用 isMask 网格裁剪本网格；null/缺省表示不裁剪（formatVersion 1.1+） */
+  mask?: CharacterArtMeshMask | null;
 }
 
 export interface CharacterDeformerBase {

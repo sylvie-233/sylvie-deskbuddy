@@ -443,3 +443,96 @@ describe('validateCharacterModel: 角色模型文档校验', () => {
     expect(result.errors).toEqual([]);
   });
 });
+
+describe('遮挡蒙版（E-25 / formatVersion 1.1）', () => {
+  function withMaskMesh(): {
+    doc: Record<string, unknown>;
+    meshes: Array<Record<string, unknown>>;
+    maskMesh: Record<string, unknown>;
+    faceMesh: Record<string, unknown>;
+  } {
+    const doc = createDemoDocument();
+    doc.formatVersion = '1.1.0';
+    const meshes = doc.artMeshes as Array<Record<string, unknown>>;
+    const faceMesh = meshes.find((mesh) => mesh.id === 'face_mesh')!;
+    const maskMesh: Record<string, unknown> = {
+      id: 'face_mask',
+      name: '脸部遮罩',
+      image: 'face',
+      zIndex: 11,
+      opacity: 1,
+      blendMode: 'normal',
+      parent: null,
+      isMask: true,
+      vertices: [-40, 78, 40, 78, 40, 148, -40, 148],
+      uv: [0.5, 0, 1, 0, 1, 0.5, 0.5, 0.5],
+      indices: [0, 1, 2, 0, 2, 3],
+    };
+    meshes.push(maskMesh);
+    return { doc, meshes, maskMesh, faceMesh };
+  }
+
+  it('合法遮罩引用通过 1.1.0 校验', () => {
+    const { doc, faceMesh } = withMaskMesh();
+    faceMesh.mask = { meshId: 'face_mask' };
+    const result = validateCharacterModel(doc);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    if (result.value) {
+      const exported = result.value.artMeshes.find((mesh) => mesh.id === 'face_mask');
+      expect(exported?.isMask).toBe(true);
+      const face = result.value.artMeshes.find((mesh) => mesh.id === 'face_mesh');
+      expect(face?.mask).toEqual({ meshId: 'face_mask' });
+    }
+  });
+
+  it('遮罩引用缺失/非遮罩/自引用/遮罩再引用遮罩均报错', () => {
+    const missing = withMaskMesh();
+    missing.faceMesh.mask = { meshId: 'ghost_mask' };
+    const missingResult = validateCharacterModel(missing.doc);
+    expect(missingResult.errors.some((e) => e.path === 'artMeshes[1].mask.meshId')).toBe(true);
+    expect(missingResult.errors.some((e) => e.message.includes('不存在的遮罩网格'))).toBe(true);
+
+    const notMask = withMaskMesh();
+    notMask.faceMesh.mask = { meshId: 'body_mesh' };
+    const notMaskResult = validateCharacterModel(notMask.doc);
+    expect(notMaskResult.errors.some((e) => e.message.includes('不是遮罩网格'))).toBe(true);
+
+    const self = withMaskMesh();
+    self.maskMesh.mask = { meshId: 'face_mask' };
+    const selfResult = validateCharacterModel(self.doc);
+    expect(selfResult.errors.some((e) => e.message.includes('不能同时引用其他遮罩'))).toBe(true);
+
+    const selfRef = withMaskMesh();
+    selfRef.faceMesh.mask = { meshId: 'face_mesh' };
+    const selfRefResult = validateCharacterModel(selfRef.doc);
+    expect(selfRefResult.errors.some((e) => e.path === 'artMeshes[1].mask.meshId')).toBe(true);
+  });
+
+  it('isMask 类型与 mask 结构非法时报错', () => {
+    const badFlag = withMaskMesh();
+    badFlag.maskMesh.isMask = 'yes';
+    let result = validateCharacterModel(badFlag.doc);
+    expect(result.errors.some((e) => e.path.endsWith('.isMask'))).toBe(true);
+
+    const badShape = withMaskMesh();
+    badShape.faceMesh.mask = 'face_mask';
+    result = validateCharacterModel(badShape.doc);
+    expect(result.errors.some((e) => e.path.endsWith('.mask'))).toBe(true);
+
+    const extraKey = withMaskMesh();
+    extraKey.faceMesh.mask = { meshId: 'face_mask', invert: true };
+    result = validateCharacterModel(extraKey.doc);
+    expect(result.errors.some((e) => e.path.endsWith('.mask.invert') && e.message.includes('未知字段'))).toBe(true);
+
+    const emptyMeshId = withMaskMesh();
+    emptyMeshId.faceMesh.mask = { meshId: '' };
+    result = validateCharacterModel(emptyMeshId.doc);
+    expect(result.errors.some((e) => e.path.endsWith('.mask.meshId'))).toBe(true);
+
+    const nullMask = withMaskMesh();
+    nullMask.faceMesh.mask = null;
+    result = validateCharacterModel(nullMask.doc);
+    expect(result.errors).toEqual([]);
+  });
+});

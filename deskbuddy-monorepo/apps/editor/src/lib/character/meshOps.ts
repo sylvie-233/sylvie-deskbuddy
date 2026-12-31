@@ -11,7 +11,7 @@ import type {
   CharacterImageAsset,
   CharacterModelDocument,
 } from '@deskbuddy/types';
-import { CHARACTER_ID_PATTERN, CHARACTER_MODEL_LIMITS } from '@deskbuddy/core';
+import { CHARACTER_ID_PATTERN, CHARACTER_MODEL_FORMAT_VERSION, CHARACTER_MODEL_LIMITS } from '@deskbuddy/core';
 import type { PixelDataLike, Rect } from '../imageOps';
 import {
   cloneCharacterModelProject,
@@ -835,6 +835,7 @@ export function deleteLayer(project: CharacterModelProject, imageName: string): 
     }
     return true;
   });
+  if (removedMeshIds.length > 0) stripMaskReferences(next.document, removedMeshIds);
   return { ok: true, project: next, removedMeshIds };
 }
 
@@ -1019,14 +1020,171 @@ export function duplicateArtMesh(project: CharacterModelProject, meshId: string)
   return { ok: true, project: next, mesh: copy };
 }
 
-/** 删除 ArtMesh（同时清理其图层元数据里的无关键；元数据按图层图片存储，不删除） */
+/** 删除 ArtMesh（清理引用它的遮罩绑定；其图层元数据按图层图片存储，不删除） */
 export function deleteArtMesh(project: CharacterModelProject, meshId: string): MeshOpResult {
   if (!project.document.artMeshes.some((mesh) => mesh.id === meshId)) {
     return { ok: false, error: `ArtMesh「${meshId}」不存在` };
   }
   const next = cloneCharacterModelProject(project);
   next.document.artMeshes = next.document.artMeshes.filter((mesh) => mesh.id !== meshId);
+  stripMaskReferences(next.document, [meshId]);
   return { ok: true, project: next };
+}
+
+/* ------------------------------------------------------------------ */
+/* 遮挡蒙版（E-25 / formatVersion 1.1）                                 */
+/* ------------------------------------------------------------------ */
+
+function touchMaskFormatVersion(document: CharacterModelDocument): void {
+  // 使用遮罩字段时文档至少为 1.1.0（当前写出版本）
+  document.formatVersion = CHARACTER_MODEL_FORMAT_VERSION;
+}
+
+/** 清理指向已删除网格的遮罩引用 */
+function stripMaskReferences(document: CharacterModelDocument, removedMeshIds: readonly string[]): void {
+  if (removedMeshIds.length === 0) return;
+  const removed = new Set(removedMeshIds);
+  let changed = false;
+  for (const mesh of document.artMeshes) {
+    if (mesh.mask && removed.has(mesh.mask.meshId)) {
+      delete mesh.mask;
+      changed = true;
+    }
+  }
+  if (changed) touchMaskFormatVersion(document);
+}
+
+/** 找出引用了指定遮罩网格的所有 ArtMesh */
+export function findMaskReferencingMeshes(
+  document: CharacterModelDocument,
+  maskMeshId: string,
+): CharacterArtMesh[] {
+  return document.artMeshes.filter((mesh) => mesh.mask?.meshId === maskMeshId);
+}
+
+/** 返回可作为遮罩的 ArtMesh（isMask: true） */
+export function getMaskMeshes(document: CharacterModelDocument): CharacterArtMesh[] {
+  return document.artMeshes.filter((mesh) => mesh.isMask === true);
+}
+
+/**
+ * 设置/取消 ArtMesh 的遮罩标记（isMask）。
+ * - 设为遮罩时清除其自身的 mask 引用；
+ * - 取消遮罩时若有其他网格引用，拒绝并提示先解除绑定。
+ */
+export function setMeshIsMask(
+  project: CharacterModelProject,
+  meshId: string,
+  isMask: boolean,
+): MeshOpResult {
+  const source = project.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!source) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  if (isMask) {
+    if (source.isMask === true && !source.mask) {
+      return { ok: true, project: cloneCharacterModelProject(project), mesh: source };
+    }
+    const next = cloneCharacterModelProject(project);
+    const target = next.document.artMeshes.find((mesh) => mesh.id === meshId);
+    if (!target) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+    target.isMask = true;
+    delete target.mask;
+    touchMaskFormatVersion(next.document);
+    return { ok: true, project: next, mesh: target };
+  }
+  if (source.isMask !== true) {
+    return { ok: true, project: cloneCharacterModelProject(project), mesh: source };
+  }
+  const owners = findMaskReferencingMeshes(project.document, meshId);
+  if (owners.length > 0) {
+    const names = owners.map((mesh) => mesh.name || mesh.id).slice(0, 3).join('、');
+    return {
+      ok: false,
+      error: `遮罩「${source.name || source.id}」仍被 ${owners.length} 个网格引用（${names}${owners.length > 3 ? ' 等' : ''}），请先解除遮罩绑定`,
+    };
+  }
+  const next = cloneCharacterModelProject(project);
+  const target = next.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!target) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  delete target.isMask;
+  return { ok: true, project: next, mesh: target };
+}
+
+/**
+ * 设置/清除 ArtMesh 的遮罩引用（mask.meshId；null 清除）。
+ * 目标必须是 isMask: true 的网格；遮罩网格自身不能引用遮罩；不能引用自身。
+ */
+export function setMeshMask(
+  project: CharacterModelProject,
+  meshId: string,
+  maskMeshId: string | null,
+): MeshOpResult {
+  const source = project.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!source) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  if (maskMeshId === null || maskMeshId.length === 0) {
+    if (!source.mask) return { ok: true, project: cloneCharacterModelProject(project), mesh: source };
+    const next = cloneCharacterModelProject(project);
+    const target = next.document.artMeshes.find((mesh) => mesh.id === meshId);
+    if (!target) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+    delete target.mask;
+    touchMaskFormatVersion(next.document);
+    return { ok: true, project: next, mesh: target };
+  }
+  if (source.isMask === true) {
+    return { ok: false, error: '遮罩网格（isMask）不能同时引用其他遮罩' };
+  }
+  if (maskMeshId === meshId) {
+    return { ok: false, error: '遮罩不能引用自身' };
+  }
+  const maskMesh = project.document.artMeshes.find((mesh) => mesh.id === maskMeshId);
+  if (!maskMesh) {
+    return { ok: false, error: `引用了不存在的遮罩网格「${maskMeshId}」` };
+  }
+  if (maskMesh.isMask !== true) {
+    return { ok: false, error: `目标网格「${maskMesh.name || maskMesh.id}」不是遮罩网格（需先设为遮罩）` };
+  }
+  const next = cloneCharacterModelProject(project);
+  const target = next.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!target) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  target.mask = { meshId: maskMeshId };
+  touchMaskFormatVersion(next.document);
+  return { ok: true, project: next, mesh: target };
+}
+
+/** 重命名 ArtMesh id，并同步更新所有指向它的遮罩引用 */
+export function renameArtMesh(
+  project: CharacterModelProject,
+  meshId: string,
+  nextId: string,
+): MeshOpResult {
+  const source = project.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!source) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  const trimmed = nextId.trim();
+  if (trimmed === meshId) {
+    return { ok: true, project: cloneCharacterModelProject(project), mesh: source };
+  }
+  if (!CHARACTER_ID_PATTERN.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'ID 需以字母开头，仅含字母、数字、下划线与连字符（1–32 字符）',
+    };
+  }
+  if (project.document.artMeshes.some((mesh) => mesh.id === trimmed)) {
+    return { ok: false, error: `ArtMesh ID「${trimmed}」已存在` };
+  }
+  const next = cloneCharacterModelProject(project);
+  for (const mesh of next.document.artMeshes) {
+    if (mesh.id === meshId) {
+      mesh.id = trimmed;
+    }
+    if (mesh.mask && mesh.mask.meshId === meshId) {
+      mesh.mask = { meshId: trimmed };
+    }
+  }
+  return {
+    ok: true,
+    project: next,
+    mesh: next.document.artMeshes.find((mesh) => mesh.id === trimmed),
+  };
 }
 
 /** 读取图层图片的内嵌 dataUrl */

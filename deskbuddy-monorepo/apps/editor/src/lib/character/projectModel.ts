@@ -20,7 +20,7 @@ import {
   createStandardParameter,
   validateCharacterModel,
 } from '@deskbuddy/core';
-import { EDITOR_FORMAT_VERSION } from '../constants';
+import { CHARACTER_MODEL_FORMAT_VERSION } from '../constants';
 import { collectEditorPhysicsPanelIssues } from './physicsAnalysis';
 
 /** 工程内嵌的图片（dataUrl 供 Canvas / WebGL 预览与 ZIP 导出使用） */
@@ -113,7 +113,7 @@ export function createEmptyCharacterDocument(
   name = '未命名角色',
 ): CharacterModelDocument {
   return {
-    formatVersion: EDITOR_FORMAT_VERSION,
+    formatVersion: CHARACTER_MODEL_FORMAT_VERSION,
     modelId,
     name,
     canvas: createDefaultCanvas(),
@@ -287,10 +287,8 @@ export function normalizeCharacterModelProject(raw: unknown): CharacterModelProj
     typeof documentRaw.name === 'string' && documentRaw.name.trim().length > 0
       ? documentRaw.name
       : '未命名角色';
-  const formatVersion =
-    typeof documentRaw.formatVersion === 'string' && /^1\./.test(documentRaw.formatVersion)
-      ? documentRaw.formatVersion
-      : EDITOR_FORMAT_VERSION;
+  // 1.x 小版本向后兼容：编辑器内统一升级到当前写出版本（1.1：遮罩字段默认缺省）
+  const formatVersion = CHARACTER_MODEL_FORMAT_VERSION;
 
   const document: CharacterModelDocument = {
     formatVersion,

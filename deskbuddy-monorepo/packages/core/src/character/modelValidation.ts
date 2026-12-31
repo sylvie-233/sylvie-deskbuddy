@@ -686,6 +686,14 @@ function validateArtMeshes(
     err(ctx, path, `ArtMesh 数量 ${raw.length} 超过上限 ${LIMITS.maxArtMeshes}`);
   }
   const seenIds = new Set<string>();
+  // 预收集所有网格 id 与遮罩网格 id，供 mask.meshId 交叉引用校验（1.1+）
+  const declaredMeshIds = new Set<string>();
+  const declaredMaskIds = new Set<string>();
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.id !== 'string' || item.id.length === 0) continue;
+    declaredMeshIds.add(item.id);
+    if (item.isMask === true) declaredMaskIds.add(item.id);
+  }
   raw.forEach((item, index) => {
     const itemPath = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -694,7 +702,22 @@ function validateArtMeshes(
     }
     checkUnknownKeys(
       item,
-      ['id', 'name', 'image', 'zIndex', 'opacity', 'blendMode', 'parent', 'vertices', 'uv', 'indices', 'bindings', 'keyforms'],
+      [
+        'id',
+        'name',
+        'image',
+        'zIndex',
+        'opacity',
+        'blendMode',
+        'parent',
+        'vertices',
+        'uv',
+        'indices',
+        'bindings',
+        'keyforms',
+        'isMask',
+        'mask',
+      ],
       itemPath,
       ctx,
     );
@@ -722,6 +745,33 @@ function validateArtMeshes(
       err(ctx, `${itemPath}.parent`, 'parent 必须是变形器 id 或 null');
     } else if (deformerIds && !deformerIds.has(item.parent)) {
       err(ctx, `${itemPath}.parent`, `引用了不存在的变形器「${item.parent}」`);
+    }
+
+    if (item.isMask !== undefined && typeof item.isMask !== 'boolean') {
+      err(ctx, `${itemPath}.isMask`, 'isMask 必须是布尔值');
+    }
+    const isMask = item.isMask === true;
+    let maskMeshId: string | null = null;
+    if (item.mask !== undefined && item.mask !== null) {
+      if (!isRecord(item.mask)) {
+        err(ctx, `${itemPath}.mask`, 'mask 必须是 { meshId } 对象或 null');
+      } else {
+        checkUnknownKeys(item.mask, ['meshId'], `${itemPath}.mask`, ctx);
+        if (typeof item.mask.meshId !== 'string' || item.mask.meshId.length === 0) {
+          err(ctx, `${itemPath}.mask.meshId`, 'mask.meshId 必须是非空字符串');
+        } else {
+          maskMeshId = item.mask.meshId;
+          if (isMask) {
+            err(ctx, `${itemPath}.mask`, '遮罩网格（isMask: true）不能同时引用其他遮罩');
+          } else if (maskMeshId === item.id) {
+            err(ctx, `${itemPath}.mask.meshId`, '遮罩不能引用自身');
+          } else if (!declaredMeshIds.has(maskMeshId)) {
+            err(ctx, `${itemPath}.mask.meshId`, `引用了不存在的遮罩网格「${maskMeshId}」`);
+          } else if (!declaredMaskIds.has(maskMeshId)) {
+            err(ctx, `${itemPath}.mask.meshId`, `目标网格「${maskMeshId}」不是遮罩网格（需设置 isMask: true）`);
+          }
+        }
+      }
     }
 
     const vertices = item.vertices;

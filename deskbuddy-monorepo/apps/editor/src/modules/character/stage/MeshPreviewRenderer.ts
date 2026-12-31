@@ -5,6 +5,7 @@
  * - 坐标口径与 core/桌面一致（模型 y 向上，UV v 向下）。
  */
 import {
+  clipMeshByMask,
   getDeformerAncestorIndices,
   mapPointThroughDeformer,
   mapPointThroughDeformerChain,
@@ -49,6 +50,7 @@ const COLOR_DEFORMER: Rgba = [0.85, 0.55, 0.98, 0.5];
 const COLOR_DEFORMER_SELECTED: Rgba = [0.99, 0.55, 0.95, 0.98];
 const COLOR_RUBBER: Rgba = [0.37, 0.92, 0.83, 0.9];
 const COLOR_PIVOT: Rgba = [0.99, 0.55, 0.95, 0.98];
+const COLOR_MASK: Rgba = [0.99, 0.45, 0.42, 0.9];
 
 const TEXTURED_VS = `#version 300 es
 in vec2 aPos;
@@ -288,6 +290,10 @@ export class MeshPreviewRenderer {
     const highlightedDeformers = new Set(scene.highlightDeformerIds ?? []);
 
     // ── 1) 纹理网格（compiled.meshes 已按 zIndex 升序）──
+    const meshIndexById = new Map<string, number>();
+    scene.compiled.meshes.forEach((compiledMesh, meshIndex) => {
+      meshIndexById.set(compiledMesh.mesh.id, meshIndex);
+    });
     gl.useProgram(texturedProgram);
     gl.uniform1i(gl.getUniformLocation(texturedProgram, 'uImage'), 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -296,13 +302,34 @@ export class MeshPreviewRenderer {
       const compiledMesh = scene.compiled.meshes[index];
       if (!compiledMesh) continue;
       const mesh = compiledMesh.mesh;
+      const isMaskMesh = mesh.isMask === true;
       if (hidden.has(mesh.id)) continue;
       const texture = this.textures.get(mesh.image);
       const poseVertices = scene.pose.meshVertices[index];
       if (!texture || !poseVertices) continue;
-      const vertices = buildTexturedVertices(mesh.uv, poseVertices, transform);
-      const indices = mesh.indices;
+      // 遮罩网格仅用于裁剪其他网格，不直接绘制
+      if (isMaskMesh) continue;
+      let renderVertices: ArrayLike<number> = poseVertices;
+      let renderUv: readonly number[] = mesh.uv;
+      let renderIndices: readonly number[] = mesh.indices;
+      if (mesh.mask) {
+        const maskIndex = meshIndexById.get(mesh.mask.meshId);
+        const maskCompiled = maskIndex !== undefined ? scene.compiled.meshes[maskIndex] : undefined;
+        const maskPose = maskIndex !== undefined ? scene.pose.meshVertices[maskIndex] : undefined;
+        if (!maskCompiled || !maskPose || maskCompiled.mesh.isMask !== true) continue;
+        const clipped = clipMeshByMask(
+          { vertices: poseVertices, uv: mesh.uv, indices: mesh.indices },
+          { vertices: maskPose, uv: maskCompiled.mesh.uv, indices: maskCompiled.mesh.indices },
+        );
+        if (clipped.indices.length < 3) continue;
+        renderVertices = clipped.vertices;
+        renderUv = clipped.uv;
+        renderIndices = clipped.indices;
+      }
+      const vertices = buildTexturedVertices(renderUv, renderVertices, transform);
+      const indices = renderIndices;
       if (vertices.length === 0 || indices.length < 3 || !this.texturedBuffer || !this.indexBuffer) continue;
+      if (indices.length > 65535) continue;
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.texturedBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
@@ -351,7 +378,9 @@ export class MeshPreviewRenderer {
       if (hidden.has(mesh.id)) continue;
       const selected = mesh.id === scene.selectedMeshId;
       const highlightedMesh = highlighted.has(mesh.id);
-      if (!scene.showWireframe && !selected && !highlightedMesh) continue;
+      const isMaskMesh = mesh.isMask === true;
+      // 遮罩网格始终显示辅助线框，便于选择和编辑遮罩区域
+      if (!scene.showWireframe && !selected && !highlightedMesh && !isMaskMesh) continue;
       const poseVertices = scene.pose.meshVertices[index];
       if (!poseVertices) continue;
       const segments = buildWireframeSegments(poseVertices, mesh.indices, transform);
@@ -359,7 +388,9 @@ export class MeshPreviewRenderer {
         ? COLOR_WIRE_SELECTED
         : highlightedMesh
           ? COLOR_WIRE_HIGHLIGHT
-          : COLOR_WIRE_DIM;
+          : isMaskMesh
+            ? COLOR_MASK
+            : COLOR_WIRE_DIM;
       drawSegments(segments, color);
       if (selected) {
         const points = buildPointPositions(poseVertices, transform);

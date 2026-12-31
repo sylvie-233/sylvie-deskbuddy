@@ -4,10 +4,16 @@ import { useEffect, useState } from 'react';
 import { CHARACTER_ID_PATTERN } from '@deskbuddy/core';
 import type { CharacterArtMesh, CharacterBlendMode } from '@deskbuddy/types';
 import {
+  deleteArtMesh,
   duplicateArtMesh,
   findDefaultKeyformIndexForTarget,
   findLayerDataUrl,
+  findMaskReferencingMeshes,
+  getMaskMeshes,
   regenerateAutoMesh,
+  renameArtMesh,
+  setMeshIsMask,
+  setMeshMask,
   validateMeshTopology,
 } from '../../../lib';
 import { useCharacterUiStore } from '../../../store/characterUiStore';
@@ -77,6 +83,12 @@ export default function MeshPropertiesCard() {
   if (!mesh) return null;
 
   const locked = model.meta.layers[mesh.image]?.locked === true;
+  const maskOwners = mesh.isMask === true ? findMaskReferencingMeshes(document, mesh.id) : [];
+  const maskTargets = getMaskMeshes(document).filter((item) => item.id !== mesh.id);
+  const maskMissing =
+    mesh.mask !== undefined && mesh.mask !== null
+      ? !document.artMeshes.some((item) => item.id === mesh.mask?.meshId && item.isMask === true)
+      : false;
   const topologyIssues = validateMeshTopology(mesh);
   const keyformCount = mesh.keyforms?.length ?? 0;
   const bindingText =
@@ -152,7 +164,13 @@ export default function MeshPropertiesCard() {
       setIdError(`ArtMesh ID「${trimmed}」已存在`);
       return;
     }
-    mutateMesh((current) => ({ ...current, id: trimmed }), { history: true });
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const result = renameArtMesh(currentModel, mesh.id, trimmed);
+    if (!result.ok) {
+      setIdError(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
     const ui = useCharacterUiStore.getState();
     const active = ui.activeKeyform;
     if (active && active.targetKind === 'mesh' && active.targetId === mesh.id) {
@@ -161,7 +179,14 @@ export default function MeshPropertiesCard() {
     select({ kind: 'mesh', id: trimmed });
     setDraft((prev) => ({ ...prev, id: trimmed }));
     setIdError(null);
-    setStatusMessage(`ArtMesh 已重命名为「${trimmed}」`);
+    const maskUpdated = result.project.document.artMeshes.some(
+      (item) => item.mask?.meshId === trimmed && item.id !== trimmed,
+    );
+    setStatusMessage(
+      maskUpdated
+        ? `ArtMesh 已重命名为「${trimmed}」，并同步更新遮罩引用`
+        : `ArtMesh 已重命名为「${trimmed}」`,
+    );
   };
 
   const commitName = () => {
@@ -270,33 +295,29 @@ export default function MeshPropertiesCard() {
       return;
     }
     const name = mesh.name || mesh.id;
+    const maskSuffix =
+      maskOwners.length > 0 ? `；另有 ${maskOwners.length} 个网格引用它作为遮罩，将同时解除遮罩` : '';
     const confirmed = window.confirm(
       keyformCount > 0 || (mesh.bindings && mesh.bindings.length > 0)
-        ? `删除 ArtMesh「${name}」？其绑定与 ${keyformCount} 个关键形也会一并删除。`
-        : `删除 ArtMesh「${name}」？`,
+        ? `删除 ArtMesh「${name}」？其绑定与 ${keyformCount} 个关键形也会一并删除${maskSuffix}。`
+        : `删除 ArtMesh「${name}」？${maskSuffix ? maskSuffix.slice(1) : ''}`,
     );
     if (!confirmed) return;
-    updateProject(
-      (state) => {
-        const currentModel = state.characterModel;
-        if (!currentModel.document.artMeshes.some((item) => item.id === mesh.id)) return state;
-        return {
-          ...state,
-          characterModel: {
-            ...currentModel,
-            document: {
-              ...currentModel.document,
-              artMeshes: currentModel.document.artMeshes.filter((item) => item.id !== mesh.id),
-            },
-          },
-        };
-      },
-      { history: true },
-    );
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const result = deleteArtMesh(currentModel, mesh.id);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
     select({ kind: null, id: null });
     setSelectedVertices([]);
     setActiveKeyform(null);
-    setStatusMessage(`已删除 ArtMesh「${name}」`);
+    setStatusMessage(
+      maskOwners.length > 0
+        ? `已删除 ArtMesh「${name}」并解除 ${maskOwners.length} 个遮罩引用`
+        : `已删除 ArtMesh「${name}」`,
+    );
   };
 
   return (
@@ -462,6 +483,93 @@ export default function MeshPropertiesCard() {
               ))}
             </select>
           </label>
+        </div>
+
+        <div aria-label="遮挡蒙版设置">
+          {mesh.isMask === true ? (
+            <>
+              <label className="char-check">
+                <input
+                  type="checkbox"
+                  checked
+                  disabled={maskOwners.length > 0}
+                  onChange={(event) => {
+                    const result = setMeshIsMask(
+                      useEditorStore.getState().project.characterModel,
+                      mesh.id,
+                      event.target.checked,
+                    );
+                    if (!result.ok) {
+                      setStatusMessage(result.error);
+                      return;
+                    }
+                    updateProject((state) => ({ ...state, characterModel: result.project }), {
+                      history: true,
+                    });
+                    setStatusMessage(
+                      event.target.checked
+                        ? `「${mesh.name || mesh.id}」已设为遮罩网格`
+                        : `「${mesh.name || mesh.id}」已取消遮罩网格`,
+                    );
+                  }}
+                />
+                作为遮罩网格（isMask：仅裁剪其他网格，不直接绘制）
+              </label>
+              <span className="char-hint">
+                舞台以彩色辅助线显示遮罩区域，可像普通网格一样编辑顶点/关键形；当前被{' '}
+                {maskOwners.length} 个网格引用
+                {maskOwners.length > 0
+                  ? `（${maskOwners
+                      .slice(0, 3)
+                      .map((item) => item.name || item.id)
+                      .join('、')}${maskOwners.length > 3 ? ' 等' : ''}）`
+                  : ''}
+                。{maskOwners.length > 0 ? '需先解除遮罩绑定才能取消遮罩标记。' : ''}
+              </span>
+            </>
+          ) : (
+            <>
+              <label className="char-field">
+                <span className="char-field__label">遮罩蒙版（可选）</span>
+                <select
+                  className="select"
+                  value={mesh.mask?.meshId ?? ''}
+                  onChange={(event) => {
+                    const result = setMeshMask(
+                      useEditorStore.getState().project.characterModel,
+                      mesh.id,
+                      event.target.value === '' ? null : event.target.value,
+                    );
+                    if (!result.ok) {
+                      setStatusMessage(result.error);
+                      return;
+                    }
+                    updateProject((state) => ({ ...state, characterModel: result.project }), {
+                      history: true,
+                    });
+                    setStatusMessage(
+                      event.target.value === ''
+                        ? `「${mesh.name || mesh.id}」已取消遮罩`
+                        : `「${mesh.name || mesh.id}」使用遮罩「${event.target.value}」裁剪`,
+                    );
+                  }}
+                >
+                  <option value="">无（不裁剪）</option>
+                  {maskTargets.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name || item.id}（{item.id}）
+                    </option>
+                  ))}
+                  {maskMissing && mesh.mask ? (
+                    <option value={mesh.mask.meshId}>{mesh.mask.meshId}（缺失/非遮罩）</option>
+                  ) : null}
+                </select>
+                <span className="char-hint">
+                  仅显示遮罩网格几何区域内的部分；遮罩区域随遮罩网格的变形/关键形实时变化。若无可选遮罩，可先复制一个网格并在其属性中勾选「作为遮罩网格」。
+                </span>
+              </label>
+            </>
+          )}
         </div>
 
         <label className="char-field">

@@ -25,9 +25,11 @@ interface FakeMesh {
   alpha: number;
   blendMode: number;
   destroyed: boolean;
+  visible: boolean;
   setDepth(depth: number): this;
   setAlpha(alpha: number): this;
   setBlendMode(mode: number): this;
+  setVisible(visible: boolean): this;
   destroy(): void;
 }
 
@@ -42,6 +44,7 @@ function createFakeMesh(key: string, vertices: number[], indices: number[]): Fak
     alpha: 1,
     blendMode: 0,
     destroyed: false,
+    visible: true,
     setDepth(depth: number) {
       mesh.depth = depth;
       return mesh;
@@ -52,6 +55,10 @@ function createFakeMesh(key: string, vertices: number[], indices: number[]): Fak
     },
     setBlendMode(mode: number) {
       mesh.blendMode = mode;
+      return mesh;
+    },
+    setVisible(visible: boolean) {
+      mesh.visible = visible;
       return mesh;
     },
     destroy() {
@@ -508,5 +515,119 @@ describe('CharacterModelRuntime', () => {
     expect(fake.meshes.every((mesh) => mesh.destroyed)).toBe(true);
     expect(fake.textures.size).toBe(0);
     expect(runtime.playAction('wave')).toBe(false);
+  });
+});
+
+
+describe('CharacterModelRuntime 遮挡蒙版（E-25）', () => {
+  function createMaskDocument(): CharacterModelDocument {
+    return createDocument({
+      artMeshes: [
+        {
+          id: 'body_mesh',
+          name: '身体',
+          image: 'face',
+          zIndex: 1,
+          opacity: 1,
+          blendMode: 'normal',
+          parent: null,
+          vertices: [-10, 0, 10, 0, 10, 20, -10, 20],
+          uv: [0, 0, 1, 0, 1, 1, 0, 1],
+          indices: [0, 1, 2, 0, 2, 3],
+          mask: { meshId: 'left_mask' },
+        },
+        {
+          id: 'left_mask',
+          name: '左半遮罩',
+          image: 'face',
+          isMask: true,
+          zIndex: 2,
+          opacity: 1,
+          blendMode: 'normal',
+          parent: null,
+          vertices: [-10, 0, 0, 0, 0, 20, -10, 20],
+          uv: [0, 0, 0.5, 0, 0.5, 1, 0, 1],
+          indices: [0, 1, 2, 0, 2, 3],
+          bindings: [{ parameter: 'arm', keys: [0, 1] }],
+          keyforms: [
+            {
+              values: { arm: 0 },
+              vertices: [-10, 0, 0, 0, 0, 20, -10, 20],
+            },
+            {
+              values: { arm: 1 },
+              vertices: [100, 0, 110, 0, 110, 20, 100, 20],
+            },
+          ],
+        },
+      ],
+      motions: [],
+      expressions: [],
+      defaults: { idleMotionId: null, autoBlink: false },
+    });
+  }
+
+  it('遮罩网格不创建 Mesh2D，被遮罩网格几何裁剪到遮罩区域内', async () => {
+    const fake = createFakeScene();
+    const runtime = await CharacterModelRuntime.create({
+      scene: fake.scene,
+      document: createMaskDocument(),
+      images: { face: 'data:image/png;base64,AAAA' },
+      imageLoader: fakeImageLoader(),
+    });
+    // 只有被遮罩网格创建了 Mesh2D，遮罩网格仅用于裁剪
+    expect(fake.meshes).toHaveLength(1);
+    expect(runtime.meshCount).toBe(1);
+    const body = fake.meshes[0];
+    expect(body?.visible).toBe(true);
+    expect(body?.indices.length).toBeGreaterThanOrEqual(12);
+    // 裁剪后所有顶点 x 应位于左半区域画布坐标 140..150（模型 x -10..0）
+    for (let index = 0; index < (body?.vertices.length ?? 0); index += 4) {
+      const x = body?.vertices[index] ?? 0;
+      expect(x).toBeGreaterThanOrEqual(140);
+      expect(x).toBeLessThanOrEqual(150.0001);
+    }
+    runtime.destroy();
+  });
+
+  it('遮罩随参数移动离开被遮罩网格时隐藏并清空几何，回到区域后恢复', async () => {
+    const fake = createFakeScene();
+    const document = createMaskDocument();
+    document.motions = [
+      {
+        id: 'move_mask',
+        name: '移开遮罩',
+        action: 'wave',
+        durationMs: 1000,
+        fadeInMs: 0,
+        tracks: [
+          {
+            parameter: 'arm',
+            keys: [
+              { t: 0, value: 0 },
+              { t: 500, value: 1 },
+              { t: 1000, value: 0 },
+            ],
+          },
+        ],
+      },
+    ];
+    const runtime = await CharacterModelRuntime.create({
+      scene: fake.scene,
+      document,
+      images: { face: 'data:image/png;base64,AAAA' },
+      imageLoader: fakeImageLoader(),
+    });
+    const body = fake.meshes[0];
+    expect(body?.visible).toBe(true);
+    runtime.playAction('wave');
+    runtime.update(500);
+    expect(body?.visible).toBe(false);
+    expect(body?.vertices).toEqual([]);
+    expect(body?.indices).toEqual([]);
+    runtime.update(500);
+    expect(body?.visible).toBe(true);
+    expect(body?.indices.length).toBeGreaterThanOrEqual(12);
+    runtime.destroy();
   });
 });

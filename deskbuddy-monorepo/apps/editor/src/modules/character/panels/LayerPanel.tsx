@@ -473,6 +473,16 @@ export default function LayerPanel() {
                     <span className="char-list__name">
                       {mesh.name || mesh.id}
                       <span className="char-tag">z{mesh.zIndex}</span>
+                      {mesh.isMask === true ? (
+                        <span className="char-tag char-tag--warn" title="遮罩网格：仅裁剪其他网格，不直接绘制">
+                          遮罩
+                        </span>
+                      ) : null}
+                      {mesh.mask ? (
+                        <span className="char-tag" title={`使用遮罩 ${mesh.mask.meshId} 裁剪`}>
+                          蒙版 {mesh.mask.meshId}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="char-list__meta">
                       {mesh.vertices.length / 2} 顶点 · {mesh.indices.length / 3} 三角形 · {mesh.image}

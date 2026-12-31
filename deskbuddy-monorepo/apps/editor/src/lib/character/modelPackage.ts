@@ -12,6 +12,7 @@ import {
   CHARACTER_MODEL_LIMITS,
   validateCharacterModel,
 } from '@deskbuddy/core';
+import { CHARACTER_MODEL_FORMAT_VERSION } from '../constants';
 import {
   cloneCharacterModelDocument,
   estimateDataUrlBytes,
@@ -458,6 +459,7 @@ export function buildModelPackage(project: CharacterModelProject): BuildModelPac
 
   const exportedDocument: CharacterModelDocument = {
     ...cloneCharacterModelDocument(doc),
+    formatVersion: CHARACTER_MODEL_FORMAT_VERSION,
     images: referencedImages,
   };
 
@@ -727,8 +729,13 @@ export function parseModelPackageFiles(files: readonly ModelPackageFile[]): Pars
     return failure(`模型包校验失败（${errors.length} 项）：${errors.slice(0, 3).join('；')}`, errors);
   }
 
+  const importedDocument = cloneCharacterModelDocument(document);
+  // 1.x 小版本迁移：导入后统一升级到当前写出版本（1.0 → 1.1 仅补版本号，遮罩字段缺省）
+  if (/^1\./.test(importedDocument.formatVersion)) {
+    importedDocument.formatVersion = CHARACTER_MODEL_FORMAT_VERSION;
+  }
   const model: CharacterModelProject = {
-    document: cloneCharacterModelDocument(document),
+    document: importedDocument,
     images,
     meta: { layers: {} },
   };
@@ -752,7 +759,7 @@ export function parseModelPackageFiles(files: readonly ModelPackageFile[]): Pars
     model,
     warnings: uniqueWarnings,
     files: normalizedPaths,
-    formatVersion: document.formatVersion,
+    formatVersion: importedDocument.formatVersion,
   };
 }
 
