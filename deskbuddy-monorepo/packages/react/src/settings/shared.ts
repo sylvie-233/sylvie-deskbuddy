@@ -116,6 +116,8 @@ export function joinTags(tags: string[] | undefined): string {
   return Array.isArray(tags) ? tags.join(', ') : '';
 }
 
+export { mergeAuthorizedDirs } from '@deskbuddy/core';
+
 /** 规范化角色显示设置：补齐默认值并钳制数值范围，不修改入参 */
 export function normalizePetDisplay(
   raw: Partial<PetDisplaySettings> | undefined | null,

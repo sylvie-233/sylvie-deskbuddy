@@ -288,6 +288,7 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   handle(IPC_CHANNELS.fsPickDirectory, (event) =>
     services.pickDirectory(BrowserWindow.fromWebContents(event.sender)),
   );
+  handle(IPC_CHANNELS.fsGetQuickAuthorizeDirs, () => services.getQuickAuthorizeDirs());
   handle(IPC_CHANNELS.fsListDirectory, (_event, dirPath: unknown) =>
     services.listDirectory(dirPath),
   );

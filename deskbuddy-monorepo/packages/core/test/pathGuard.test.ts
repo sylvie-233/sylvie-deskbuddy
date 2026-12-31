@@ -58,6 +58,10 @@ describe('isPathInside', () => {
     expect(isPathInside('/home/me', '/home/ME/docs')).toBe(false);
     expect(isPathInside('C:/data', 'C:/DATA/a', { caseInsensitive: false })).toBe(false);
     expect(isPathInside('/', '/anything/here')).toBe(true);
+    expect(isPathInside('C:/', 'C:/Users/me/a.txt')).toBe(true);
+    expect(isPathInside('C:/', 'C:/')).toBe(true);
+    expect(isPathInside('C:/', 'D:/Users/me/a.txt')).toBe(false);
+    expect(isPathInside('C:\\', 'C:/Work/a.txt')).toBe(true);
     expect(isPathInside('', 'C:/data')).toBe(false);
   });
 });
@@ -104,6 +108,21 @@ describe('validatePathAccess', () => {
     expect(ok.reason).toBeUndefined();
     expect(ok.normalizedPath).toBe('C:/Users/me/Documents/report.docx');
     expect(ok.matchedRoot).toBe('C:/Users/me/Documents');
+
+    const driveRootChild = validatePathAccess('C:/Users/me/Documents/a.txt', ['C:/']);
+    expect(driveRootChild.allowed).toBe(true);
+    expect(driveRootChild.matchedRoot).toBe('C:/');
+    expect(validatePathAccess('C:/', ['C:/']).allowed).toBe(true);
+    expect(validatePathAccess('C:/Windows/win.ini', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/Users/me/.secret/a.txt', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/Users/me/AppData/Roaming/x', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/PerfLogs/p.txt', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/pagefile.sys', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/Users/me/Documents and Settings/x', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/Users/me/ntuser.dat', ['C:/']).reason).toBe('hidden_or_system');
+    expect(validatePathAccess('C:/Users/me/Documents/a.txt', ['C:/']).allowed).toBe(true);
+    // 盘符根与更具体授权根并存时仍选择最深匹配根
+    expect(validatePathAccess('C:/Work/proj/a.txt', ['C:/', 'C:/Work']).matchedRoot).toBe('C:/Work');
 
     const rootItself = validatePathAccess('C:/Work', roots);
     expect(rootItself.allowed).toBe(true);

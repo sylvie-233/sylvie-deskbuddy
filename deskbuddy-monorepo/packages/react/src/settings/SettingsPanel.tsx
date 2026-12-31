@@ -29,6 +29,7 @@ import {
   buildSaveSettingsRequest,
   buildSettingsDraft,
   cx,
+  mergeAuthorizedDirs,
   mergePetDisplay,
   mergePrivacySettings,
   normalizePetDisplay,
@@ -43,6 +44,8 @@ export interface SettingsPanelProps {
   speechAvailability?: SpeechAvailability;
   onSaveSettings: (request: SaveSettingsRequest) => Promise<void> | void;
   onPickDirectory: () => Promise<string | null> | string | null;
+  /** 获取「一键放开授权」候选目录（Windows 为可用盘符根目录，其他平台为用户主目录） */
+  onQuickAuthorizeDirs?: () => Promise<string[]> | string[];
   onTogglePlugin: (pluginId: string, enabled: boolean) => void | Promise<void>;
   onSavePluginSettings: (pluginId: string, values: Record<string, unknown>) => void | Promise<void>;
   onSaveMemory: (input: MemorySaveInput) => void | Promise<void>;
@@ -85,6 +88,7 @@ export function SettingsPanel({
   speechAvailability,
   onSaveSettings,
   onPickDirectory,
+  onQuickAuthorizeDirs,
   onTogglePlugin,
   onSavePluginSettings,
   onSaveMemory,
@@ -148,6 +152,47 @@ export function SettingsPanel({
   const handleClearApiKeyChange = (value: boolean) => {
     clearStatus();
     setClearApiKey(value);
+  };
+
+  const handleQuickAuthorizeDirs = async (): Promise<void> => {
+    if (busy || !onQuickAuthorizeDirs) return;
+    setSavingInternal(true);
+    setStatus({ kind: 'idle', message: '' });
+    try {
+      const rawCandidates = await onQuickAuthorizeDirs();
+      const candidates = Array.isArray(rawCandidates)
+        ? rawCandidates.filter(
+            (dir): dir is string => typeof dir === 'string' && dir.trim().length > 0,
+          )
+        : [];
+      if (candidates.length === 0) {
+        setStatus({ kind: 'error', message: '未检测到可授权的目录，请手动添加或选择目录' });
+        return;
+      }
+      const { dirs: merged, added } = mergeAuthorizedDirs(draft.authorizedDirs, candidates);
+      const nextDraft: AppSettingsWithoutSecrets = { ...draft, authorizedDirs: merged };
+      if (added.length === 0) {
+        setDraft(nextDraft);
+        setStatus({
+          kind: 'success',
+          message: `所有可用目录均已在授权列表中（共 ${merged.length} 个）`,
+        });
+        return;
+      }
+      setDraft(nextDraft);
+      await onSaveSettings(buildSaveSettingsRequest(nextDraft, apiKeyInput, clearApiKey));
+      setApiKeyInput('');
+      setClearApiKey(false);
+      setStatus({
+        kind: 'success',
+        message: `已放开授权并保存（新增 ${added.length} 个目录，共 ${merged.length} 个）`,
+      });
+    } catch (error) {
+      const detail = error instanceof Error && error.message ? `：${error.message}` : '';
+      setStatus({ kind: 'error', message: `一键放开授权失败${detail}，请稍后重试` });
+    } finally {
+      setSavingInternal(false);
+    }
   };
 
   const handleSave = async () => {
@@ -260,6 +305,7 @@ export function SettingsPanel({
             <AuthorizedDirsSection
               dirs={draft.authorizedDirs}
               onPickDirectory={onPickDirectory}
+              onQuickAuthorize={onQuickAuthorizeDirs ? handleQuickAuthorizeDirs : undefined}
               onChange={updateDirs}
             />
           ) : null}

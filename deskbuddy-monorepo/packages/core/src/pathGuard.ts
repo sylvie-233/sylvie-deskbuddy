@@ -30,6 +30,19 @@ const HIDDEN_SYSTEM_NAMES: ReadonlySet<string> = new Set([
   'recovery',
   'boot',
   'appdata',
+  'documents and settings',
+  '$winreagent',
+  'config.msi',
+  'perflogs',
+  'msocache',
+  'onedrivetemp',
+  'application data',
+  'local settings',
+  'pagefile.sys',
+  'hiberfil.sys',
+  'swapfile.sys',
+  'ntuser.dat',
+  'ntuser.ini',
 ]);
 
 const RESERVED_WINDOWS_NAMES: ReadonlySet<string> = new Set([
@@ -174,7 +187,9 @@ export function isPathInside(root: string, candidate: string, opts?: { caseInsen
   }
 
   const rootPrefix = stripTrailingSlashExceptRoot(rootFolded);
-  return candidateFolded.startsWith(`${rootPrefix}/`);
+  // 盘符根 "C:/" 已自带斜杠，避免拼出 "C://" 导致根下路径全部判定越权
+  const prefix = rootPrefix.endsWith('/') ? rootPrefix : `${rootPrefix}/`;
+  return candidateFolded.startsWith(prefix);
 }
 
 function isHiddenSystemSegment(segment: string): boolean {
@@ -247,6 +262,9 @@ export function validatePathAccess(
   if (candidateFolded !== rootBase) {
     if (rootBase === '/') {
       suffix = candidateFolded.slice(1);
+    } else if (rootBase.endsWith('/')) {
+      // 盘符根 "C:/" 本身以斜杠结尾，后缀直接从根长度处截取
+      suffix = candidateFolded.slice(rootBase.length);
     } else {
       suffix = candidateFolded.slice(rootBase.length + 1);
     }

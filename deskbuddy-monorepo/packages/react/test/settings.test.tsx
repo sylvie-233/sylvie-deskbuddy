@@ -20,6 +20,7 @@ import {
   SpeechSettingsSection,
   buildSaveSettingsRequest,
   buildSettingsDraft,
+  mergeAuthorizedDirs,
   mergePetDisplay,
   mergePrivacySettings,
 } from '../src';
@@ -162,6 +163,7 @@ function panelProps() {
     speechAvailability: { asr: false, tts: false },
     onSaveSettings: noop,
     onPickDirectory: () => null,
+    onQuickAuthorizeDirs: () => ['C:\\', 'D:\\'],
     onTogglePlugin: noop,
     onSavePluginSettings: noop,
     onSaveMemory: noop,
@@ -350,6 +352,9 @@ describe('SettingsPanel', () => {
     expect(dirs).toContain('C:/Docs');
     expect(dirs).toContain('aria-label="移除授权目录 C:/Docs"');
     expect(dirs).toContain('添加授权目录');
+    expect(dirs).toContain('一键放开授权');
+    expect(dirs).toContain('data-action="quick-authorize"');
+    expect(dirs).toContain('一键放开授权会添加本机所有可用磁盘根目录（非 Windows 为用户主目录）并立即保存；隐藏目录与系统目录仍会被拦截，可随时移除条目后再次保存。');
     expect(dirs).toContain('手动添加目录路径');
   });
 
@@ -679,12 +684,14 @@ describe('settings sections', () => {
     );
     expect(empty).toContain('尚未添加授权目录');
     expect(empty).toContain('添加授权目录');
+    expect(empty).not.toContain('一键放开授权');
     expect(empty).toContain('仅列表中的授权目录可被检索、读取与打开；未授权路径会被拒绝访问，插件无法绕过该边界。');
 
     const filled = renderToStaticMarkup(
       <AuthorizedDirsSection
         dirs={['C:/Docs', 'D:/Work']}
         onPickDirectory={noop}
+        onQuickAuthorize={noop}
         onChange={noop}
       />,
     );
@@ -692,6 +699,40 @@ describe('settings sections', () => {
     expect(filled).toContain('D:/Work');
     expect(filled).toContain('aria-label="移除授权目录 C:/Docs"');
     expect(filled).toContain('aria-label="移除授权目录 D:/Work"');
+    expect(filled).toContain('一键放开授权');
+  });
+
+  it('merges authorized directories by containment and case-insensitive drive keys', () => {
+    expect(mergeAuthorizedDirs(['C:/Docs'], ['C:\\', 'D:\\'])).toEqual({
+      dirs: ['C:\\', 'D:\\'],
+      added: ['C:\\', 'D:\\'],
+    });
+    expect(mergeAuthorizedDirs(['C:\\'], ['C:/Users', 'D:/Work'])).toEqual({
+      dirs: ['C:\\', 'D:/Work'],
+      added: ['D:/Work'],
+    });
+    expect(mergeAuthorizedDirs([], ['C:\\', 'c:/', 'D:\\', '  '])).toEqual({
+      dirs: ['C:\\', 'D:\\'],
+      added: ['C:\\', 'D:\\'],
+    });
+    expect(mergeAuthorizedDirs(['D:/Work', 'C:/Docs'], ['C:/Docs/Sub'])).toEqual({
+      dirs: ['D:/Work', 'C:/Docs'],
+      added: [],
+    });
+    expect(mergeAuthorizedDirs(['/home/me/docs'], ['/home/me'])).toEqual({
+      dirs: ['/home/me'],
+      added: ['/home/me'],
+    });
+    // 隐藏/系统路径下的显式特例根必须保留，否则并入 C:\ 后会被 pathGuard 拦截
+    expect(
+      mergeAuthorizedDirs(
+        ['C:/Users/me/AppData/Local/MyApp', 'C:/Docs'],
+        ['C:/'],
+      ),
+    ).toEqual({
+      dirs: ['C:/Users/me/AppData/Local/MyApp', 'C:/'],
+      added: ['C:/'],
+    });
   });
 
   it('renders PluginsSection empty state', () => {

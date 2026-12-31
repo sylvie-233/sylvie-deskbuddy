@@ -197,6 +197,19 @@ export function SettingsWindow() {
     }
   };
 
+  const handleGetQuickAuthorizeDirs = async (): Promise<string[]> => {
+    try {
+      const dirs = await window.deskBuddy.fs.getQuickAuthorizeDirs();
+      return Array.isArray(dirs)
+        ? dirs.filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0)
+        : [];
+    } catch (error) {
+      const message = messageFromError(error, '获取可授权目录失败');
+      notify(`获取可授权目录失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
   const handleTogglePlugin = async (pluginId: string, enabled: boolean): Promise<void> => {
     try {
       const ok = await window.deskBuddy.agent.setPluginEnabled(pluginId, enabled);
@@ -478,6 +491,7 @@ export function SettingsWindow() {
             speechAvailability={speechAvailability}
             onSaveSettings={handleSaveSettings}
             onPickDirectory={handlePickDirectory}
+            onQuickAuthorizeDirs={handleGetQuickAuthorizeDirs}
             onTogglePlugin={handleTogglePlugin}
             onSavePluginSettings={handleSavePluginSettings}
             onSaveMemory={handleSaveMemory}

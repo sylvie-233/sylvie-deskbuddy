@@ -64,6 +64,7 @@ export const IPC_CHANNELS = {
 
   // fs
   fsPickDirectory: 'fs:pick-directory',
+  fsGetQuickAuthorizeDirs: 'fs:get-quick-authorize-dirs',
   fsListDirectory: 'fs:list-directory',
   fsSearchFiles: 'fs:search-files',
   fsOpenFile: 'fs:open-file',

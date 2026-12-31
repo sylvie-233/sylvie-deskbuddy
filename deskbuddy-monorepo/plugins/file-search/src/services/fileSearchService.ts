@@ -1,7 +1,7 @@
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import path from 'node:path';
-import { isAbsolutePath, isHiddenOrSystemPath, matchesFileFilter, sortFileMeta } from '@deskbuddy/core';
+import { isAbsolutePath, isHiddenOrSystemPath, matchesFileFilter, pruneAuthorizedDirs, sortFileMeta } from '@deskbuddy/core';
 import type { DirectoryListingData, FileMeta, FileSearchFilter } from '@deskbuddy/types';
 import { MAX_DIRECTORY_ENTRIES, MAX_SCANNED_ENTRIES, MAX_SEARCH_DEPTH } from '../constants';
 import { createAbortError, toFileSearchError } from '../errors';
@@ -107,7 +107,8 @@ async function prepareSearchRoots(roots: string[], options: SearchFilesOptions):
     // 授权根由用户显式授权，可信；以 realpath 作为扫描根，避免符号链接歧义
     prepared.push(realRoot);
   }
-  return prepared;
+  // 裁剪被更广授权根覆盖的普通子目录，避免重叠根重复扫描；隐藏/系统路径特例根保留
+  return pruneAuthorizedDirs(prepared);
 }
 
 /**
@@ -137,17 +138,29 @@ export async function searchFilesInDirs(
   let scanned = 0;
   let capReached = false;
 
-  for (const root of preparedRoots) {
-    if (capReached) break;
+  const rootCount = preparedRoots.length;
+  for (let rootIndex = 0; rootIndex < rootCount; rootIndex += 1) {
+    const root = preparedRoots[rootIndex];
+    if (!root) continue;
+    if (scanned >= maxScannedEntries) {
+      capReached = true;
+      break;
+    }
     ensureNotAborted(options.signal);
+
+    // 按剩余根数公平分配扫描预算，避免首个大根（如 C:\）耗尽全局上限导致后续根完全不被扫描
+    const remainingRoots = Math.max(1, rootCount - rootIndex);
+    const rootBudget = Math.max(1, Math.ceil((maxScannedEntries - scanned) / remainingRoots));
+    const rootLimit = Math.min(maxScannedEntries, scanned + rootBudget);
+    let rootTruncated = false;
 
     const queue: { dir: string; relative: string; depth: number }[] = [{ dir: root, relative: '', depth: 0 }];
     let head = 0;
 
     while (head < queue.length) {
       ensureNotAborted(options.signal);
-      if (scanned >= maxScannedEntries) {
-        capReached = true;
+      if (scanned >= rootLimit) {
+        rootTruncated = true;
         break;
       }
       const current = queue[head];
@@ -166,8 +179,8 @@ export async function searchFilesInDirs(
 
       for (const dirent of dirents) {
         ensureNotAborted(options.signal);
-        if (scanned >= maxScannedEntries) {
-          capReached = true;
+        if (scanned >= rootLimit) {
+          rootTruncated = true;
           break;
         }
         scanned += 1;
@@ -204,6 +217,11 @@ export async function searchFilesInDirs(
         seenFiles.add(key);
         matched.push(meta);
       }
+    }
+
+    if (rootTruncated) {
+      if (scanned >= maxScannedEntries) capReached = true;
+      logWarn(logger, '授权目录达到扫描配额上限，结果可能不完整', { root, rootBudget });
     }
   }
 
@@ -282,7 +300,7 @@ export async function listAuthorizedRoots(
   ensureNotAborted(options.signal);
   const logger = options.logger;
   const entries: FileMeta[] = [];
-  const seen = new Set<string>();
+  const resolvedDirs: string[] = [];
   const list = Array.isArray(authorizedDirs) ? authorizedDirs : [];
 
   for (const raw of list) {
@@ -295,22 +313,24 @@ export async function listAuthorizedRoots(
       logWarn(logger, '跳过非绝对路径的授权目录', { root: raw });
       continue;
     }
-    const resolved = path.resolve(raw);
-    const key = pathComparisonKey(resolved);
-    if (seen.has(key)) continue;
+    resolvedDirs.push(path.resolve(raw));
+  }
 
+  // 根列表仅展示顶层授权根：C:\ 与 C:\Users\x 并存时不再重复列出/扫描子根
+  const pruned = pruneAuthorizedDirs(resolvedDirs);
+  for (const resolved of pruned) {
+    ensureNotAborted(options.signal);
     let stats: Stats;
     try {
       stats = await stat(resolved);
     } catch (error) {
-      logWarn(logger, '跳过不可用的授权目录', { root: raw, reason: describeError(error) });
+      logWarn(logger, '跳过不可用的授权目录', { root: resolved, reason: describeError(error) });
       continue;
     }
     if (!stats.isDirectory()) {
-      logWarn(logger, '跳过非目录的授权路径', { root: raw });
+      logWarn(logger, '跳过非目录的授权路径', { root: resolved });
       continue;
     }
-    seen.add(key);
     const name = path.basename(resolved).length > 0 ? path.basename(resolved) : resolved;
     entries.push(buildFileMeta(name, resolved, stats, true));
   }

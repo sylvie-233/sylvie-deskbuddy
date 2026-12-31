@@ -1076,6 +1076,8 @@ export function PrivacySection({ value, onChange }: PrivacySectionProps) {
 export interface AuthorizedDirsSectionProps {
   dirs: string[];
   onPickDirectory: () => void | Promise<string | null> | string | null;
+  /** 一键放开授权：由宿主获取候选磁盘/主目录并合并保存 */
+  onQuickAuthorize?: () => void | Promise<void>;
   onChange(dirs: string[]): void;
 }
 
@@ -1083,11 +1085,13 @@ export interface AuthorizedDirsSectionProps {
 export function AuthorizedDirsSection({
   dirs,
   onPickDirectory,
+  onQuickAuthorize,
   onChange,
 }: AuthorizedDirsSectionProps) {
   const uid = useId();
   const [manualPath, setManualPath] = useState('');
   const [picking, setPicking] = useState(false);
+  const [quickAuthorizing, setQuickAuthorizing] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const safeDirs = Array.isArray(dirs)
     ? dirs.filter((dir): dir is string => typeof dir === 'string' && dir.trim().length > 0)
@@ -1124,6 +1128,19 @@ export function AuthorizedDirsSection({
   const handleManualAdd = () => {
     if (appendDir(manualPath)) {
       setManualPath('');
+    }
+  };
+
+  const handleQuickAuthorize = async () => {
+    if (!onQuickAuthorize || quickAuthorizing || picking) return;
+    setQuickAuthorizing(true);
+    setFeedback(null);
+    try {
+      await onQuickAuthorize();
+    } catch {
+      setFeedback({ kind: 'error', text: '一键放开授权失败，请重试' });
+    } finally {
+      setQuickAuthorizing(false);
     }
   };
 
@@ -1176,7 +1193,26 @@ export function AuthorizedDirsSection({
           <PlusIcon size={15} />
           <span>{picking ? '选择中…' : '添加授权目录'}</span>
         </button>
+        {onQuickAuthorize ? (
+          <button
+            type="button"
+            className="db-btn db-btn--small"
+            onClick={() => {
+              void handleQuickAuthorize();
+            }}
+            disabled={quickAuthorizing || picking}
+            data-action="quick-authorize"
+            title="自动添加本机所有可用磁盘根目录（非 Windows 为用户主目录）并保存"
+          >
+            {quickAuthorizing ? '授权中…' : '一键放开授权'}
+          </button>
+        ) : null}
       </div>
+      {onQuickAuthorize ? (
+        <p className="db-section__note">
+          一键放开授权会添加本机所有可用磁盘根目录（非 Windows 为用户主目录）并立即保存；隐藏目录与系统目录仍会被拦截，可随时移除条目后再次保存。
+        </p>
+      ) : null}
 
       <div className="db-dirs__manual">
         <label className="db-field__label" htmlFor={`${uid}-manual`}>

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   FileSearchError,
@@ -103,6 +104,21 @@ describe('searchFilesInDirs service', () => {
   it('stops traversal at the configured depth constant', async () => {
     expect(MAX_SEARCH_DEPTH).toBe(12);
   });
+
+  it('prunes nested roots before scanning so they do not consume extra budget', async () => {
+    const result = await searchFilesInDirs([fixture.root, fixture.dirs.docs], {}, 100, {
+      maxScannedEntries: 30,
+    });
+    expect(result.total).toBe(10);
+  });
+
+  it('shares the scan budget across multiple roots instead of starving later roots', async () => {
+    const result = await searchFilesInDirs([manyRoot, fixture.root], {}, 100, {
+      maxScannedEntries: 20,
+    });
+    expect(result.files.some((file) => file.path.startsWith(manyRoot))).toBe(true);
+    expect(result.files.some((file) => file.path.startsWith(fixture.root))).toBe(true);
+  });
 });
 
 describe('search limit helpers', () => {
@@ -181,5 +197,14 @@ describe('directory helpers', () => {
       [fixture.root, fixture.secondRoot].map((dir) => dir.split(/[\\/]/).pop()).sort((a, b) => (a ?? '').localeCompare(b ?? '', 'en', { sensitivity: 'base' })),
     );
     expect(listing.path).toBe('');
+
+    const pruned = await listAuthorizedRoots([fixture.root, fixture.dirs.docs]);
+    expect(pruned.total).toBe(1);
+    expect(pruned.entries[0]?.path).toBe(fixture.root);
+
+    const specialRoot = path.join(fixture.root, 'AppData');
+    const withSpecial = await listAuthorizedRoots([fixture.root, specialRoot, fixture.dirs.docs]);
+    expect(withSpecial.total).toBe(2);
+    expect(withSpecial.entries.map((entry) => entry.path)).toContain(specialRoot);
   });
 });

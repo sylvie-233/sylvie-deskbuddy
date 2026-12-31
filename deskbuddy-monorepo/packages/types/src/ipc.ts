@@ -98,6 +98,8 @@ export interface SettingsApi {
 
 export interface FsApi {
   pickDirectory(): Promise<string | null>;
+  /** 一键放开授权的候选目录（Windows 为可用盘符根目录，其他平台为用户主目录） */
+  getQuickAuthorizeDirs(): Promise<string[]>;
   listDirectory(path: string): Promise<{ entries: FileMeta[]; total: number; truncated: boolean }>;
   searchFiles(filter: FileSearchFilter & { root?: string }): Promise<FileSearchData>;
   openFile(path: string): Promise<OpenPathData>;

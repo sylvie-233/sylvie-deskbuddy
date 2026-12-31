@@ -13,6 +13,7 @@ export * from './mapping';
 export * from './text';
 export * from './fileFilters';
 export * from './pathGuard';
+export * from './authorizedDirs';
 export * from './guards';
 export * from './defaults/lines';
 export * from './defaults/pool';

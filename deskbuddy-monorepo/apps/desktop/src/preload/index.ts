@@ -335,6 +335,9 @@ const api: DesktopApi = {
     pickDirectory(): Promise<string | null> {
       return invoke<string | null>(IPC_CHANNELS.fsPickDirectory);
     },
+    getQuickAuthorizeDirs(): Promise<string[]> {
+      return invoke<string[]>(IPC_CHANNELS.fsGetQuickAuthorizeDirs);
+    },
     listDirectory(dirPath: string): Promise<{ entries: FileMeta[]; total: number; truncated: boolean }> {
       return invoke<{ entries: FileMeta[]; total: number; truncated: boolean }>(
         IPC_CHANNELS.fsListDirectory,

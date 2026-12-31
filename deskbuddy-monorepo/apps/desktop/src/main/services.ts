@@ -87,6 +87,7 @@ import { loadAtlasAssets } from './atlasAssets';
 import { loadCharacterModel } from './characterModel';
 import { MockLlmClient } from './mockLlm';
 import { resolveShortcutAccelerator, resolveVoiceShortcutAccelerator } from './paths';
+import { listQuickAuthorizeDirs } from './quickAuthorize';
 
 const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
   fileSearchPlugin,
@@ -997,6 +998,11 @@ export class AppServices {
   }
 
   // ── 文件系统 API（授权目录内） ────────────────────────────
+
+  /** 一键放开授权候选目录：Windows 为所有存在的盘符根目录，其他平台为用户主目录 */
+  getQuickAuthorizeDirs(): string[] {
+    return listQuickAuthorizeDirs();
+  }
 
   async pickDirectory(parent?: BrowserWindow | null): Promise<string | null> {
     const options: OpenDialogOptions = {

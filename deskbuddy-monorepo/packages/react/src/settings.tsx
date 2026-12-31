@@ -9,6 +9,7 @@ export {
   bondLevelLabel,
   buildSaveSettingsRequest,
   buildSettingsDraft,
+  mergeAuthorizedDirs,
   mergePetDisplay,
   mergePrivacySettings,
   normalizePetDisplay,
