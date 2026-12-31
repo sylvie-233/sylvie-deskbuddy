@@ -12,6 +12,7 @@ import {
   isPathInside,
   isRecord,
   loadPerformanceConfig,
+  loadPerformanceContent,
   mergePerformanceTuning,
   normalizeAppSettings,
   toAppError,
@@ -367,6 +368,7 @@ export class AppServices {
       getSettings: () => this.getFullSettings(),
       getPluginSettings: (pluginId) => this.getPluginSettingsMerged(pluginId),
       getActionCatalog: () => this.actionCatalog,
+      getPerformanceContent: () => this.getPerformancePayload().content,
       services: {
         openFile: (filePath) => this.openFile(filePath),
         openFolder: (folderPath) => this.openFolder(folderPath),
@@ -494,7 +496,7 @@ export class AppServices {
   // ── 演出配置 ──────────────────────────────────────────────
 
   private buildPerformancePayload(
-    config: { pool?: unknown; templates?: unknown; tuning?: unknown },
+    config: { pool?: unknown; templates?: unknown; tuning?: unknown; content?: unknown },
     settings: AppSettings,
   ): PerformanceConfigPayload {
     const loaded = loadPerformanceConfig(
@@ -505,8 +507,14 @@ export class AppServices {
       },
       { availableActions: this.actionCatalog.actions },
     );
+    const loadedContent = loadPerformanceContent(config.content);
     const tuning: PerformanceTuning = mergePerformanceTuning(loaded.tuning, settings.performance);
-    const warnings = loaded.warnings.map(formatPerformanceIssue);
+    const warnings = [
+      ...loaded.warnings.map(formatPerformanceIssue),
+      ...loadedContent.warnings.map((item) =>
+        formatPerformanceIssue({ ...item, path: item.path ? `content.${item.path}` : 'content' }),
+      ),
+    ];
     if (this.actionCatalog.hasModel) {
       for (const unavailable of findUnavailableCandidateActions(
         loaded.pool.candidates,
@@ -521,8 +529,14 @@ export class AppServices {
       pool: loaded.pool,
       templates: loaded.templates,
       tuning,
+      content: loadedContent.content,
       loadedFrom: this.configDir,
-      errors: loaded.errors.map(formatPerformanceIssue),
+      errors: [
+        ...loaded.errors.map(formatPerformanceIssue),
+        ...loadedContent.errors.map((item) =>
+          formatPerformanceIssue({ ...item, path: item.path ? `content.${item.path}` : 'content' }),
+        ),
+      ],
       warnings,
     };
   }
@@ -531,7 +545,7 @@ export class AppServices {
     try {
       const files = await this.storage.readPerformanceConfigFiles(this.configDir);
       return this.buildPerformancePayload(
-        { pool: files.pool, templates: files.templates, tuning: files.tuning },
+        { pool: files.pool, templates: files.templates, tuning: files.tuning, content: files.content },
         settings,
       );
     } catch (error) {

@@ -68,12 +68,13 @@ function withBeat(project: EditorProject, event: 'success', beat: Partial<Perfor
 
 describe('导出物清单与字节统计', () => {
   it('EXPORT_TARGET_HINTS 与 EXPORT_PATHS 一一对应', () => {
-    expect(EXPORT_TARGET_HINTS).toHaveLength(6);
+    expect(EXPORT_TARGET_HINTS).toHaveLength(7);
     expect(EXPORT_TARGET_HINTS.map((hint) => hint.key)).toEqual([
       'pool',
       'lines',
       'tuning',
       'assetMapping',
+      'performanceContent',
       'atlasJson',
       'atlasImage',
     ]);

@@ -71,10 +71,13 @@ export interface PerformanceConfigFiles {
   pool: unknown | null;
   templates: unknown | null;
   tuning: unknown | null;
+  /** 演出全外置内容配置（config/performance/content.json） */
+  content: unknown | null;
   files: {
     pool?: string;
     templates?: string;
     tuning?: string;
+    content?: string;
   };
 }
 
@@ -662,14 +665,14 @@ export class LocalStorage {
    * 缺失或损坏的项返回 null，不抛出异常；files 记录成功解析的文件绝对路径。
    */
   async readPerformanceConfigFiles(configDir: string): Promise<PerformanceConfigFiles> {
-    const empty: PerformanceConfigFiles = { pool: null, templates: null, tuning: null, files: {} };
+    const empty: PerformanceConfigFiles = { pool: null, templates: null, tuning: null, content: null, files: {} };
     if (typeof configDir !== 'string' || configDir.trim() === '' || configDir.includes('\0')) {
       return empty;
     }
 
     const baseDir = resolve(configDir);
     const files: PerformanceConfigFiles['files'] = {};
-    const result: PerformanceConfigFiles = { pool: null, templates: null, tuning: null, files };
+    const result: PerformanceConfigFiles = { pool: null, templates: null, tuning: null, content: null, files };
 
     const poolPath = join(baseDir, 'performance-pool.json');
     const pool = await readJsonValue(poolPath);
@@ -696,6 +699,13 @@ export class LocalStorage {
         files.tuning = candidate;
         break;
       }
+    }
+
+    const contentPath = join(baseDir, 'performance', 'content.json');
+    const content = await readJsonValue(contentPath);
+    if (content !== undefined && content !== null) {
+      result.content = content;
+      files.content = contentPath;
     }
 
     return result;

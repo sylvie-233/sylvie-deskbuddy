@@ -630,6 +630,7 @@ export {
   summarizeIssues,
   validateAtlasDocument,
   validateLineTemplatesFile,
+  validatePerformanceContentFile,
   validatePerformancePoolFile,
   validateProject,
   validateTuningFile,
@@ -666,12 +667,35 @@ export {
   exportAssetMappingFile,
   exportJsonText,
   exportLineTemplatesFile,
+  exportPerformanceContentFile,
   exportPerformancePoolFile,
   exportTuningFile,
   parseProject,
   serializeProject,
 } from './export';
 export type { AssetMappingFile, ExportFile, ExportResult, ParseProjectResult } from './export';
+
+export {
+  PERFORMANCE_CONTENT_LIST_LABELS,
+  PERFORMANCE_TIME_OF_DAY_VALUES,
+  addAmbientEntry,
+  addClickEntry,
+  addCommandRule,
+  addQuickAction,
+  clonePerformanceContentConfig,
+  createDefaultPerformanceContentConfig,
+  removeAmbientEntry,
+  removeClickEntry,
+  removeCommandRule,
+  removeQuickAction,
+  resetPerformanceContent,
+  updateAmbientEntry,
+  updateClickEntry,
+  updateCommandContent,
+  updateCommandRule,
+  updateQuickAction,
+} from './performanceContentOps';
+export type { PerformanceContentListKind } from './performanceContentOps';
 
 export {
   GIF_MIN_CODE_SIZE,

@@ -73,6 +73,12 @@ export const EXPORT_TARGET_HINTS: readonly ExportTargetHint[] = [
     description: '动作/情绪/特效映射与回退链',
   },
   {
+    key: 'performanceContent',
+    label: '演出内容配置',
+    path: EXPORT_PATHS.performanceContent,
+    description: '待机主动演出、点击回应、表演指令与快捷指令',
+  },
+  {
     key: 'atlasJson',
     label: '图集 JSON',
     path: EXPORT_PATHS.atlasJson,

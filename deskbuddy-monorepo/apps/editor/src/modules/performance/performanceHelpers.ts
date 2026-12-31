@@ -44,12 +44,13 @@ import type {
   ValidationIssue,
 } from '../../lib';
 
-export type PerformanceSection = 'candidates' | 'timeline' | 'lines' | 'simulation';
+export type PerformanceSection = 'candidates' | 'timeline' | 'lines' | 'content' | 'simulation';
 
 export const PERFORMANCE_SECTIONS: readonly { id: PerformanceSection; label: string; hint: string }[] = [
   { id: 'candidates', label: '候选池', hint: '按事件 × 心情 × 关系阶段组织候选' },
   { id: 'timeline', label: '节拍时间线', hint: '编排各事件默认节拍并预览时序' },
   { id: 'lines', label: '台词模板', hint: '维护台词与占位符校验' },
+  { id: 'content', label: '演出内容', hint: '维护待机主动演出、点击回应、表演指令与快捷指令' },
   { id: 'simulation', label: '演出模拟', hint: '三层状态试跑与阶段开放度对比' },
 ];
 

@@ -22,6 +22,7 @@ export * from './performanceDirector';
 export * from './settings';
 export * from './commandIntent';
 export * from './ambient';
+export * from './performanceContent';
 export * from './speechText';
 export * from './character/limits';
 export * from './character/standardParameters';

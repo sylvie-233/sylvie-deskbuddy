@@ -27,6 +27,7 @@ import type {
   BubbleKind,
   BubbleMessage,
   PerformanceConfigPayload,
+  PerformanceContentConfig,
   PetPerformPayload,
   PetPerformancePayload,
   PhaseSignal,
@@ -442,6 +443,7 @@ export function PetWindow() {
     let lastUserActivityAt = Date.now();
     let performAt = 0;
     let ambientStarted = false;
+    let performanceContent: PerformanceContentConfig | undefined;
     const recentAmbientIds: string[] = [];
     const recentClickIds: string[] = [];
 
@@ -647,12 +649,15 @@ export function PetWindow() {
         scheduleAmbient(randomBetween(AMBIENT_RETRY_MIN_MS, AMBIENT_RETRY_MAX_MS));
         return;
       }
-      const item = pickAmbientPerformance({
-        bondLevel: current.bond.level,
-        mood: current.mood.label,
-        timeOfDay: timeOfDayFor(now),
-        recentIds: recentAmbientIds,
-      });
+      const item = pickAmbientPerformance(
+        {
+          bondLevel: current.bond.level,
+          mood: current.mood.label,
+          timeOfDay: timeOfDayFor(now),
+          recentIds: recentAmbientIds,
+        },
+        performanceContent?.ambient,
+      );
       if (item) {
         recentAmbientIds.push(item.id);
         if (recentAmbientIds.length > AMBIENT_RECENT_LIMIT) recentAmbientIds.shift();
@@ -734,6 +739,7 @@ export function PetWindow() {
       });
       speechRef.current = speech;
 
+      performanceContent = perfResult?.content;
       const pool = buildPoolFromPayload(perfResult);
       const runtimeOptions: PerformanceRuntimeOptions = {
         bond: initialBond,
@@ -952,10 +958,13 @@ export function PetWindow() {
         if (now - lastClickAtRef.current < CLICK_BUBBLE_THROTTLE_MS) return;
         lastClickAtRef.current = now;
         const current = runtimeRef.current;
-        const response = pickClickResponse({
-          bondLevel: current?.bond.level ?? 'stranger',
-          recentIds: recentClickIds,
-        });
+        const response = pickClickResponse(
+          {
+            bondLevel: current?.bond.level ?? 'stranger',
+            recentIds: recentClickIds,
+          },
+          performanceContent?.clicks,
+        );
         if (!response) return;
         recentClickIds.push(response.id);
         if (recentClickIds.length > CLICK_RECENT_LIMIT) recentClickIds.shift();
@@ -1205,6 +1214,7 @@ export function PetWindow() {
 
       const handlePerformanceConfig = (payload: PerformanceConfigPayload) => {
         if (disposed || !payload || typeof payload !== 'object') return;
+        if (payload.content) performanceContent = payload.content;
         const current = runtimeRef.current;
         if (!current) return;
         try {

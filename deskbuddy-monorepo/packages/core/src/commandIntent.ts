@@ -1,4 +1,8 @@
 import type { PetAction, PetEmotion } from '@deskbuddy/types';
+import type {
+  PerformanceCommandContent,
+  PerformanceCommandRule,
+} from './performanceContent';
 
 /** 用户短指令触发的角色表演意图（不经过模型即可直接演出） */
 export interface PerformanceCommandIntent {
@@ -14,6 +18,7 @@ export interface PerformanceCommandIntent {
 }
 
 interface CommandDefinition extends PerformanceCommandIntent {
+  id: string;
   pattern: RegExp;
 }
 
@@ -39,6 +44,7 @@ const MAX_COMMAND_LENGTH = 30;
 /** 按优先级排列：更具体的指令在前（例如「跳舞」先于「跳」） */
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   {
+    id: 'dance',
     kind: 'action',
     action: 'dance',
     label: '跳舞',
@@ -49,6 +55,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(跳(?:个|支|段|一支|一个|一段)?舞|舞一个|来(?:段|支|个)?舞|跳舞|扭一扭|dance|twist)/i,
   },
   {
+    id: 'sing',
     kind: 'action',
     action: 'sing',
     label: '唱歌',
@@ -59,6 +66,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(唱(?:首|个|一首|首歌|歌)|唱歌|sing)/i,
   },
   {
+    id: 'spin',
     kind: 'action',
     action: 'spin',
     label: '转圈',
@@ -69,6 +77,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(转(?:个|一|两)?圈|转圈圈|转一转|旋转|spin)/i,
   },
   {
+    id: 'heart',
     kind: 'action',
     action: 'heart',
     label: '比心',
@@ -79,6 +88,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(比(?:个|一个)?心|爱心|爱你|么么哒|亲亲|heart|love you)/i,
   },
   {
+    id: 'act_cute',
     kind: 'action',
     action: 'heart',
     label: '撒娇',
@@ -89,6 +99,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(卖个?萌|撒娇|喵一个|喵喵|学猫叫)/i,
   },
   {
+    id: 'wave',
     kind: 'action',
     action: 'wave',
     label: '挥手',
@@ -99,6 +110,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(挥(?:个|一下|一)?手|挥挥|招(?:个|一下|一)?手|招招手|打个招呼|打招呼|wave|say hi|say hello)/i,
   },
   {
+    id: 'celebrate',
     kind: 'action',
     action: 'celebrate',
     label: '庆祝',
@@ -109,6 +121,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(庆祝|欢呼|恭喜|太棒了|好耶|撒花|celebrate|cheer|party)/i,
   },
   {
+    id: 'jump',
     kind: 'action',
     action: 'jump',
     label: '跳跃',
@@ -119,6 +132,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(跳(?:一?下|一?跳|个|起来|高)|蹦(?:一?下|一?个|蹦)?|跳跳|jump)/i,
   },
   {
+    id: 'sleep',
     kind: 'action',
     action: 'sleep',
     label: '睡觉',
@@ -129,6 +143,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(睡觉|睡吧|去睡|困了|晚安|打盹|sleep|good night)/i,
   },
   {
+    id: 'stretch',
     kind: 'action',
     action: 'stretch',
     label: '伸懒腰',
@@ -139,6 +154,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(伸(?:个)?懒腰|懒腰|打哈欠|stretch|yawn)/i,
   },
   {
+    id: 'bow',
     kind: 'action',
     action: 'bow',
     label: '鞠躬',
@@ -149,6 +165,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(鞠躬|行礼|道谢|谢啦|谢谢|bow)/i,
   },
   {
+    id: 'nod',
     kind: 'action',
     action: 'nod',
     label: '点头',
@@ -159,6 +176,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(点头|点点头|nods?)/i,
   },
   {
+    id: 'clap',
     kind: 'action',
     action: 'clap',
     label: '拍手',
@@ -169,6 +187,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(拍(?:个|一下|一)?手|拍拍手|击(?:个|一下)?掌|鼓掌|clap|applause)/i,
   },
   {
+    id: 'think',
     kind: 'action',
     action: 'think',
     label: '思考',
@@ -179,6 +198,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(思考|想想|想一想|动脑筋|沉思|think|ponder)/i,
   },
   {
+    id: 'shy',
     kind: 'action',
     action: 'shy',
     label: '害羞',
@@ -189,6 +209,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(害羞|不好意思|脸红|羞羞|shy|blush)/i,
   },
   {
+    id: 'angry',
     kind: 'action',
     action: 'angry',
     label: '生气',
@@ -199,6 +220,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(生气|跺脚|气鼓鼓|angry|stomp)/i,
   },
   {
+    id: 'cry',
     kind: 'action',
     action: 'cry',
     label: '哭哭',
@@ -209,6 +231,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(哭(?:了|一下|一场)?|哭哭|呜呜(?:呜)?|抹眼泪|装委屈|委屈一下|cry)/i,
   },
   {
+    id: 'eat',
     kind: 'action',
     action: 'eat',
     label: '吃东西',
@@ -219,6 +242,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(吃(?:个|点|一下|东西|零食|饭|掉它)|吃东西|吃零食|干饭|eat|snack)/i,
   },
   {
+    id: 'salute',
     kind: 'action',
     action: 'salute',
     label: '敬礼',
@@ -229,6 +253,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(敬礼|敬个礼|salute)/i,
   },
   {
+    id: 'sneeze',
     kind: 'action',
     action: 'sneeze',
     label: '打喷嚏',
@@ -239,6 +264,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(打喷嚏|喷嚏|哈啾|阿嚏|sneeze)/i,
   },
   {
+    id: 'pose',
     kind: 'action',
     action: 'pose',
     label: '摆造型',
@@ -249,6 +275,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(摆(?:个)?pose|摆造型|凹造型|耍帅|摆(?:个)?姿(?:势|态)?|拍照|pose|model)/i,
   },
   {
+    id: 'backflip',
     kind: 'action',
     action: 'backflip',
     label: '翻跟头',
@@ -259,6 +286,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(翻跟头|后空翻|前空翻|空翻|翻个跟头|翻滚|backflip|somersault|flip)/i,
   },
   {
+    id: 'point',
     kind: 'action',
     action: 'point',
     label: '指向',
@@ -269,6 +297,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     pattern: /(指(?:一下|一?指|那边|那里|向)|看那边|快看那边|point)/i,
   },
   {
+    id: 'blink',
     kind: 'action',
     action: 'blink',
     label: '眨眼',
@@ -295,22 +324,121 @@ const GENERIC_PERFORM_ACTIONS: readonly PetAction[] = [
   'backflip',
 ];
 
-function toIntent(definition: CommandDefinition): PerformanceCommandIntent {
-  return {
-    kind: 'action',
+/** 内置表演指令内容（可序列化形态；正则以源码存储，按 i 标志编译） */
+export const DEFAULT_COMMAND_CONTENT: PerformanceCommandContent = {
+  rules: COMMAND_DEFINITIONS.map((definition): PerformanceCommandRule => ({
+    id: definition.id,
+    label: definition.label,
     action: definition.action,
     emotion: definition.emotion,
+    line: definition.line,
+    patterns: [definition.pattern.source],
     ...(definition.effect !== undefined ? { effect: definition.effect } : {}),
     ...(definition.intensity !== undefined ? { intensity: definition.intensity } : {}),
-    line: definition.line,
-    label: definition.label,
+  })),
+  genericActions: [...GENERIC_PERFORM_ACTIONS],
+  taskDistractorPatterns: [TASK_DISTRACTOR_PATTERN.source],
+  negationPatterns: [NEGATION_PATTERN.source],
+  requestMarkerPatterns: [REQUEST_MARKER_PATTERN.source],
+  genericPerformPatterns: [GENERIC_PERFORM_PATTERN.source],
+  maxShortCommandLength: MAX_SHORT_COMMAND_LENGTH,
+  maxGenericLength: MAX_GENERIC_LENGTH,
+  maxCommandLength: MAX_COMMAND_LENGTH,
+};
+
+interface CompiledCommandRule {
+  intent: PerformanceCommandIntent;
+  patterns: RegExp[];
+}
+
+export interface CompiledCommandContent {
+  rules: CompiledCommandRule[];
+  genericActions: PetAction[];
+  taskDistractor: RegExp[];
+  negation: RegExp[];
+  requestMarker: RegExp[];
+  genericPerform: RegExp[];
+  maxShortCommandLength: number;
+  maxGenericLength: number;
+  maxCommandLength: number;
+}
+
+function compilePatternList(sources: readonly string[] | undefined): RegExp[] {
+  if (!Array.isArray(sources)) return [];
+  const compiled: RegExp[] = [];
+  for (const source of sources) {
+    if (typeof source !== 'string' || source.length === 0) continue;
+    try {
+      compiled.push(new RegExp(source, 'i'));
+    } catch {
+      // 非法正则跳过（配置校验阶段会报错）
+    }
+  }
+  return compiled;
+}
+
+function positiveLimit(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+/** 把可序列化指令内容编译为正则集合（每次按当前内容编译，避免外部修改后读到旧缓存） */
+export function compilePerformanceCommandContent(
+  content: PerformanceCommandContent,
+): CompiledCommandContent {
+  const rules: CompiledCommandRule[] = [];
+  if (Array.isArray(content.rules)) {
+    for (const rule of content.rules) {
+      const patterns = compilePatternList(rule.patterns);
+      if (patterns.length === 0) continue;
+      rules.push({
+        intent: {
+          kind: 'action',
+          action: rule.action,
+          emotion: rule.emotion,
+          ...(rule.effect !== undefined ? { effect: rule.effect } : {}),
+          ...(rule.intensity !== undefined ? { intensity: rule.intensity } : {}),
+          line: rule.line,
+          label: rule.label,
+        },
+        patterns,
+      });
+    }
+  }
+  const compiled: CompiledCommandContent = {
+    rules,
+    genericActions: Array.isArray(content.genericActions) ? [...content.genericActions] : [],
+    taskDistractor: compilePatternList(content.taskDistractorPatterns),
+    negation: compilePatternList(content.negationPatterns),
+    requestMarker: compilePatternList(content.requestMarkerPatterns),
+    genericPerform: compilePatternList(content.genericPerformPatterns),
+    maxShortCommandLength: positiveLimit(content.maxShortCommandLength, MAX_SHORT_COMMAND_LENGTH),
+    maxGenericLength: positiveLimit(content.maxGenericLength, MAX_GENERIC_LENGTH),
+    maxCommandLength: positiveLimit(content.maxCommandLength, MAX_COMMAND_LENGTH),
+  };
+  return compiled;
+}
+
+function toIntent(intent: PerformanceCommandIntent): PerformanceCommandIntent {
+  return {
+    kind: 'action',
+    action: intent.action,
+    emotion: intent.emotion,
+    ...(intent.effect !== undefined ? { effect: intent.effect } : {}),
+    ...(intent.intensity !== undefined ? { intensity: intent.intensity } : {}),
+    line: intent.line,
+    label: intent.label,
   };
 }
 
-function findByAction(action: PetAction): CommandDefinition {
-  const found = COMMAND_DEFINITIONS.find((definition) => definition.action === action);
-  // 候选集合来自已定义动作，兜底返回第一项（跳舞）
-  return found ?? (COMMAND_DEFINITIONS[0] as CommandDefinition);
+function matchesAny(patterns: readonly RegExp[], text: string): boolean {
+  for (const pattern of patterns) {
+    if (pattern.test(text)) return true;
+  }
+  return false;
+}
+
+function findByAction(compiled: CompiledCommandContent, action: PetAction): CompiledCommandRule | undefined {
+  return compiled.rules.find((rule) => rule.intent.action === action) ?? compiled.rules[0];
 }
 
 function pickIndex(length: number, random: () => number): number {
@@ -320,40 +448,55 @@ function pickIndex(length: number, random: () => number): number {
   return Math.floor(normalized * length);
 }
 
+let defaultCompiled: CompiledCommandContent | null = null;
+
+function getDefaultCompiled(): CompiledCommandContent {
+  defaultCompiled ??= compilePerformanceCommandContent(DEFAULT_COMMAND_CONTENT);
+  return defaultCompiled;
+}
+
 /**
  * 识别用户输入中的「表演动作」短指令。
  *
  * 判定规则（纯函数，便于单测）：
- * 1. 文本去空白后不超过 30 字符；命中任务关键词（文件/总结/搜索等）返回 null；
- * 2. 含否定/中止词（不要/别/停止等）返回 null；
- * 3. 短句（≤12 字符）或带明确请求标记时，按优先级匹配具体动作关键词；
+ * 1. 文本去空白后不超过 maxCommandLength（默认 30 字符）；命中任务关键词返回 null；
+ * 2. 含否定/中止词返回 null；
+ * 3. 短句（≤ maxShortCommandLength）或带明确请求标记时，按规则顺序匹配动作关键词；
  * 4. 泛化请求（「表演一下」「露一手」）随机抽取一个候选动作；
  * 5. 其余返回 null，交由模型正常对话。
+ *
+ * 传入 content 时使用外部配置（编辑器导出的 config/performance/content.json），
+ * 缺省使用内置规则。
  */
 export function detectPerformanceCommand(
   raw: string,
   random: () => number = Math.random,
+  content?: PerformanceCommandContent,
 ): PerformanceCommandIntent | null {
   if (typeof raw !== 'string') return null;
+  const compiled = content ? compilePerformanceCommandContent(content) : getDefaultCompiled();
   const compact = raw.replace(/\s+/g, '');
-  if (compact.length === 0 || compact.length > MAX_COMMAND_LENGTH) return null;
-  if (TASK_DISTRACTOR_PATTERN.test(compact)) return null;
-  if (NEGATION_PATTERN.test(compact)) return null;
+  if (compact.length === 0 || compact.length > compiled.maxCommandLength) return null;
+  if (matchesAny(compiled.taskDistractor, compact)) return null;
+  if (matchesAny(compiled.negation, compact)) return null;
 
   const looksLikeRequest =
-    compact.length <= MAX_SHORT_COMMAND_LENGTH || REQUEST_MARKER_PATTERN.test(compact);
+    compact.length <= compiled.maxShortCommandLength || matchesAny(compiled.requestMarker, compact);
   if (!looksLikeRequest) return null;
 
-  for (const definition of COMMAND_DEFINITIONS) {
-    if (definition.pattern.test(compact)) {
-      return toIntent(definition);
+  for (const rule of compiled.rules) {
+    if (matchesAny(rule.patterns, compact)) {
+      return toIntent(rule.intent);
     }
   }
 
-  if (GENERIC_PERFORM_PATTERN.test(compact) && compact.length <= MAX_GENERIC_LENGTH) {
-    const action = GENERIC_PERFORM_ACTIONS[pickIndex(GENERIC_PERFORM_ACTIONS.length, random)];
+  if (matchesAny(compiled.genericPerform, compact) && compact.length <= compiled.maxGenericLength) {
+    const candidates = compiled.genericActions;
+    if (candidates.length === 0) return null;
+    const action = candidates[pickIndex(candidates.length, random)];
     if (action) {
-      return toIntent(findByAction(action));
+      const rule = findByAction(compiled, action);
+      if (rule) return toIntent(rule.intent);
     }
   }
 

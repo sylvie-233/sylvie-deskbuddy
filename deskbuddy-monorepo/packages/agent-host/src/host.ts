@@ -18,7 +18,7 @@ import {
   validateToolArgs,
 } from '@deskbuddy/core';
 import { type ActionCatalog, createActionCatalog } from '@deskbuddy/core';
-import type { PerformanceCommandIntent, ValidationIssue } from '@deskbuddy/core';
+import type { PerformanceCommandContent, PerformanceCommandIntent, ValidationIssue } from '@deskbuddy/core';
 import type {
   ChatCompletionMessage,
   ChatCompletionRequest,
@@ -41,6 +41,7 @@ import type {
   InvokeToolRequest,
   MemoryEntry,
   MemoryPort,
+  PerformanceContentConfig,
   PetStateHint,
   PluginCallLog,
   PluginContext,
@@ -84,6 +85,8 @@ export interface AgentHostOptions {
   };
   /** 当前动作目录（内置动作 + 角色模型 Motion 动作）；缺省仅内置动作 */
   getActionCatalog?: () => ActionCatalog;
+  /** 当前演出内容配置（编辑器导出的表演指令规则等）；缺省使用内置默认 */
+  getPerformanceContent?: () => PerformanceContentConfig | undefined;
   onPetHint?: (hint: PetStateHint) => void;
   onConfirmRequest?: (request: ConfirmRequest) => void;
   /** 确认请求结算回调（用户决定 / 取消 / dispose / 重复 ID / onConfirmRequest 抛错） */
@@ -383,7 +386,7 @@ export class AgentHost {
     await this.safeSaveSession(session);
 
     // 表演短指令（如「跳个舞」「比心」）：不调用模型，直接让角色演出并回复台词
-    const commandIntent = detectPerformanceCommand(trimmed);
+    const commandIntent = detectPerformanceCommand(trimmed, Math.random, this.getPerformanceCommandContent());
     if (commandIntent) {
       await this.finishPerformanceCommand({
         intent: commandIntent,
@@ -1891,6 +1894,16 @@ export class AgentHost {
         event: event.type,
         error: error instanceof Error ? error.name : typeof error,
       });
+    }
+  }
+
+  private getPerformanceCommandContent(): PerformanceCommandContent | undefined {
+    try {
+      const content = this.options.getPerformanceContent?.();
+      return content?.commands;
+    } catch {
+      // 配置提供方异常时回退内置默认规则
+      return undefined;
     }
   }
 

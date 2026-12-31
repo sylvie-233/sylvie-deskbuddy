@@ -665,11 +665,23 @@ describe('@deskbuddy/storage', () => {
       expect(result.pool).toEqual(pool);
       expect(result.templates).toEqual(templates);
       expect(result.tuning).toEqual(tuning);
+      expect(result.content).toBeNull();
       expect(result.files).toEqual({
         pool: join(configDir, 'performance-pool.json'),
         templates: join(configDir, 'line-templates.json'),
         tuning: join(configDir, 'performance', 'tuning.json'),
       });
+    });
+
+    it('读取 performance/content.json 并记录文件路径', async () => {
+      const configDir = join(dir, 'engine-config-content');
+      await mkdir(join(configDir, 'performance'), { recursive: true });
+      const content = { formatVersion: '1.0.0', content: { ambient: [], clicks: [], commands: {}, quickActions: [] } };
+      await writeFile(join(configDir, 'performance', 'content.json'), JSON.stringify(content), 'utf8');
+
+      const result = await storage.readPerformanceConfigFiles(configDir);
+      expect(result.content).toEqual(content);
+      expect(result.files.content).toBe(join(configDir, 'performance', 'content.json'));
     });
 
     it('tuning.json 缺失或损坏时回退到 performance/defaults.json', async () => {
@@ -695,13 +707,14 @@ describe('@deskbuddy/storage', () => {
       expect(result.pool).toBeNull();
       expect(result.templates).toEqual(templates);
       expect(result.tuning).toBeNull();
+      expect(result.content).toBeNull();
       expect(result.files).toEqual({ templates: join(configDir, 'line-templates.json') });
 
       const missing = await storage.readPerformanceConfigFiles(join(dir, 'not-exist'));
-      expect(missing).toEqual({ pool: null, templates: null, tuning: null, files: {} });
+      expect(missing).toEqual({ pool: null, templates: null, tuning: null, content: null, files: {} });
 
       const invalid = await storage.readPerformanceConfigFiles('');
-      expect(invalid).toEqual({ pool: null, templates: null, tuning: null, files: {} });
+      expect(invalid).toEqual({ pool: null, templates: null, tuning: null, content: null, files: {} });
     });
   });
 });

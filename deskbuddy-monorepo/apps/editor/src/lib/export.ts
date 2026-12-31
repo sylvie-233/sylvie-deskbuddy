@@ -4,10 +4,13 @@ import type {
   LineTemplate,
   LineTemplateFile,
   PerformanceCandidate,
+  PerformanceContentConfig,
+  PerformanceContentFile,
   PerformancePoolFile,
   PerformanceTuningFile,
   PerformanceTuningOverride,
 } from '@deskbuddy/types';
+import { createDefaultPerformanceContentConfig } from '@deskbuddy/core';
 import { buildAtlasDocument, type PackedAtlas } from './atlas';
 import {
   DEFAULT_ASSET_FALLBACK_CHAIN,
@@ -23,6 +26,7 @@ import {
   hasErrors,
   validateAtlasDocument,
   validateLineTemplatesFile,
+  validatePerformanceContentFile,
   validatePerformancePoolFile,
   validateProject,
   validateTuningFile,
@@ -140,6 +144,16 @@ export function exportAssetMappingFile(project: EditorProject): AssetMappingFile
   };
 }
 
+
+/** 导出演出全外置内容配置（待机演出 / 点击回应 / 表演指令 / 快捷指令） */
+export function exportPerformanceContentFile(project: EditorProject): PerformanceContentFile {
+  const content = project.performanceContent ?? createDefaultPerformanceContentConfig();
+  return {
+    formatVersion: EDITOR_FORMAT_VERSION,
+    content: JSON.parse(JSON.stringify(content)) as PerformanceContentConfig,
+  };
+}
+
 /** 格式化 JSON：2 空格缩进 + 结尾换行 */
 export function exportJsonText(value: unknown): string {
   const text = JSON.stringify(value, null, 2);
@@ -206,6 +220,7 @@ export function buildExport(project: EditorProject): ExportResult {
   const lines = exportLineTemplatesFile(project);
   const tuning = exportTuningFile(project);
   const assetMapping = exportAssetMappingFile(project);
+  const performanceContent = exportPerformanceContentFile(project);
   const atlasJson = atlasResult.document;
 
   const files: ExportFile[] = [
@@ -234,6 +249,12 @@ export function buildExport(project: EditorProject): ExportResult {
       description: '动作/情绪/特效素材映射配置',
     },
     {
+      path: EXPORT_PATHS.performanceContent,
+      kind: 'json',
+      content: exportJsonText(performanceContent),
+      description: '演出内容配置（待机演出/点击回应/表演指令/快捷指令）',
+    },
+    {
       path: EXPORT_PATHS.atlasJson,
       kind: 'json',
       content: exportJsonText(atlasJson),
@@ -254,6 +275,7 @@ export function buildExport(project: EditorProject): ExportResult {
     validatePerformancePoolFile(pool, { availableActions: actionCatalog.actions }),
     validateLineTemplatesFile(lines),
     validateTuningFile(tuning),
+    validatePerformanceContentFile(performanceContent),
     validateAtlasDocument(atlasJson),
   ]);
   const issues = mergeIssues([projectIssues, generatedIssues]);
@@ -415,6 +437,11 @@ export function parseProject(text: string): ParseProjectResult {
     return { ok: false, error: 'deform 必须是对象' };
   }
 
+  const performanceContent: PerformanceContentConfig =
+    isRecord(parsed.performanceContent)
+      ? (parsed.performanceContent as unknown as PerformanceContentConfig)
+      : createDefaultPerformanceContentConfig();
+
   const project: EditorProject = {
     formatVersion,
     name: typeof parsed.name === 'string' ? parsed.name : '未命名工程',
@@ -428,6 +455,7 @@ export function parseProject(text: string): ParseProjectResult {
     tuningOverride,
     assetMapping: assetMapping.value,
     deform: parseDeform(parsed.deform),
+    performanceContent,
     characterModel: normalizeCharacterModelProject(parsed.characterModel),
   };
   return { ok: true, project };

@@ -1,34 +1,19 @@
-import type { AffinityLevel, MoodLabel, PetAction, PetEmotion } from '@deskbuddy/types';
+import type {
+  AffinityLevel,
+  MoodLabel,
+  PerformanceAmbientEntry,
+  PerformanceClickEntry,
+  PerformanceTimeOfDay,
+} from '@deskbuddy/types';
 
 /** 一天中的时段，用于待机主动演出挑选更应景的台词 */
-export type TimeOfDay = 'morning' | 'noon' | 'afternoon' | 'evening' | 'night';
+export type TimeOfDay = PerformanceTimeOfDay;
 
 /** 待机时角色主动表演的一段内容：台词 + 动作 + 情绪 + 特效 */
-export interface AmbientPerformance {
-  id: string;
-  text: string;
-  action: PetAction;
-  emotion: PetEmotion;
-  effect?: string;
-  /** 最低关系阶段要求，缺省对所有阶段开放 */
-  minLevel?: AffinityLevel;
-  /** 限定心情（缺省不限） */
-  moods?: readonly MoodLabel[];
-  /** 限定时段（缺省不限） */
-  times?: readonly TimeOfDay[];
-  /** 抽取权重，缺省 1 */
-  weight?: number;
-}
+export type AmbientPerformance = PerformanceAmbientEntry;
 
 /** 点击角色时的回应：一句短台词，可附带小动作与特效 */
-export interface ClickResponse {
-  id: string;
-  text: string;
-  action?: PetAction;
-  emotion?: PetEmotion;
-  effect?: string;
-  minLevel?: AffinityLevel;
-}
+export type ClickResponse = PerformanceClickEntry;
 
 export interface AmbientPickContext {
   mood?: MoodLabel;
@@ -454,10 +439,13 @@ function weightedPick<T extends { id: string }>(
  * 挑选一段待机主动演出。
  * 先按关系阶段 / 心情 / 时段过滤，再避开 recentIds，按权重随机抽取。
  */
-export function pickAmbientPerformance(context: AmbientPickContext = {}): AmbientPerformance | null {
+export function pickAmbientPerformance(
+  context: AmbientPickContext = {},
+  entries: readonly AmbientPerformance[] = AMBIENT_PERFORMANCES,
+): AmbientPerformance | null {
   const level = context.bondLevel ?? 'stranger';
   const recent = new Set(context.recentIds ?? []);
-  const candidates = AMBIENT_PERFORMANCES.filter((item) => {
+  const candidates = entries.filter((item) => {
     if (!meetsLevel(item.minLevel, level)) return false;
     if (item.times && context.timeOfDay && !item.times.includes(context.timeOfDay)) return false;
     if (item.moods && context.mood && !item.moods.includes(context.mood)) return false;
@@ -467,9 +455,12 @@ export function pickAmbientPerformance(context: AmbientPickContext = {}): Ambien
 }
 
 /** 挑选一次点击回应 */
-export function pickClickResponse(context: ClickPickContext = {}): ClickResponse | null {
+export function pickClickResponse(
+  context: ClickPickContext = {},
+  entries: readonly ClickResponse[] = CLICK_RESPONSES,
+): ClickResponse | null {
   const level = context.bondLevel ?? 'stranger';
   const recent = new Set(context.recentIds ?? []);
-  const candidates = CLICK_RESPONSES.filter((item) => meetsLevel(item.minLevel, level));
+  const candidates = entries.filter((item) => meetsLevel(item.minLevel, level));
   return weightedPick(candidates, () => 1, recent, context.random ?? Math.random);
 }

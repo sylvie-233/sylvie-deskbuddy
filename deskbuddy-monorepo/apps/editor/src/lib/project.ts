@@ -8,9 +8,11 @@ import type {
   MoodTuning,
   PerformanceBeat,
   PerformanceCandidate,
+  PerformanceContentConfig,
   PerformanceEvent,
   PerformanceTuningOverride,
 } from '@deskbuddy/types';
+import { createDefaultPerformanceContentConfig } from '@deskbuddy/core';
 import {
   DEFAULT_ASSET_FALLBACK_CHAIN,
   EDITOR_FORMAT_VERSION,
@@ -73,6 +75,8 @@ export interface EditorProject {
   tuningOverride: PerformanceTuningOverride;
   assetMapping: AssetMappingConfig;
   deform: DeformReservedConfig;
+  /** 演出全外置内容（待机演出 / 点击回应 / 表演指令 / 快捷指令）；旧工程缺省内置默认 */
+  performanceContent: PerformanceContentConfig;
   /** Live2D 式角色模型工程（文档 + 内嵌图片）；旧工程缺省为空模型 */
   characterModel: CharacterModelProject;
 }
@@ -172,6 +176,7 @@ export function createEmptyProject(name = '未命名工程', now = 0): EditorPro
       fallbackChain: [...DEFAULT_ASSET_FALLBACK_CHAIN],
     },
     deform: createDefaultDeformConfig(),
+    performanceContent: createDefaultPerformanceContentConfig(),
     characterModel: createEmptyCharacterModelProject(),
   };
 }

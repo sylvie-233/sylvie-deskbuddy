@@ -44,6 +44,7 @@ describe('constants 基础常量与导出路径', () => {
       lines: 'config/line-templates.json',
       tuning: 'config/performance/tuning.json',
       assetMapping: 'config/performance/asset-mapping.json',
+      performanceContent: 'config/performance/content.json',
       atlasJson: 'src/renderer/phaser/assets/atlases/atlas.json',
       atlasImage: 'src/renderer/phaser/assets/atlases/atlas.png',
     });

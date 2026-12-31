@@ -4,6 +4,7 @@ import type { MemoryCategory, MemoryEntry, MemorySaveInput } from './memory';
 import type { AtlasDocument } from './atlas';
 import type { CharacterModelPayload } from './characterModel';
 import type { BondState, LineTemplate, PerformancePool, PerformanceTuning } from './mood';
+import type { PerformanceContentConfig } from './performanceContent';
 import type { ConfirmDecision, ConfirmRequest, PluginResult, PluginSummary } from './plugin';
 import type { ChatSession, SessionEvent, SessionMeta } from './session';
 import type { SaveSettingsRequest, SettingsSnapshot, AppSettingsWithoutSecrets } from './settings';
@@ -25,6 +26,8 @@ export interface PerformanceConfigPayload {
   pool: PerformancePool;
   templates: LineTemplate[];
   tuning: PerformanceTuning;
+  /** 演出内容配置（待机演出 / 点击回应 / 表演指令 / 快捷指令；缺省回退内置默认） */
+  content: PerformanceContentConfig;
   loadedFrom: string;
   errors: string[];
   warnings: string[];

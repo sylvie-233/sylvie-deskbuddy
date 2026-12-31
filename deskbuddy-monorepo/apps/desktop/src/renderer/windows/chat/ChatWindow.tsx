@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatPanel, PlusIcon, ToastStack, TrashIcon } from '@deskbuddy/react';
 import type { ChatQuickAction } from '@deskbuddy/react';
 import { SpeechController } from '@deskbuddy/speech';
-import type { AppSettingsWithoutSecrets } from '@deskbuddy/types';
+import type { AppSettingsWithoutSecrets, PerformanceConfigPayload } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
 import { toUiError } from '../../lib/errors';
 import {
@@ -16,7 +16,7 @@ import { useChatStore } from '../../stores/chatStore';
 import type { ToolCardEntry } from '../../stores/chatStore';
 import { ChatToolCard } from './ChatToolCard';
 
-/** 空状态与输入区快捷指令：一键让角色表演或开启轻松对话 */
+/** 空状态与输入区快捷指令内置回退：一键让角色表演或开启轻松对话（可由演出内容配置覆盖） */
 const QUICK_ACTIONS: ChatQuickAction[] = [
   { label: '跳个舞', prompt: '跳个舞' },
   { label: '唱首歌', prompt: '唱首歌' },
@@ -77,6 +77,7 @@ export function ChatWindow() {
   const [speechAvailability] = useState(() => readSpeechAvailability());
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [settings, setSettings] = useState<AppSettingsWithoutSecrets | null>(null);
+  const [quickActions, setQuickActions] = useState<ChatQuickAction[]>(QUICK_ACTIONS);
 
   const speechRef = useRef<SpeechController | null>(null);
   const settingsRef = useRef<AppSettingsWithoutSecrets | null>(null);
@@ -135,6 +136,41 @@ export function ChatWindow() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // 快捷指令：读取演出内容配置（缺省使用内置回退），并订阅配置重载
+  useEffect(() => {
+    let disposed = false;
+    const applyQuickActions = (payload: PerformanceConfigPayload | null | undefined) => {
+      const list = payload?.content?.quickActions;
+      if (!Array.isArray(list)) return;
+      const mapped = list
+        .filter((item) => item && typeof item.label === 'string' && typeof item.prompt === 'string')
+        .map((item) => ({ label: item.label, prompt: item.prompt }));
+      if (mapped.length > 0) setQuickActions(mapped);
+    };
+    try {
+      void window.deskBuddy.agent
+        .getPerformanceConfig()
+        .then((payload) => {
+          if (!disposed) applyQuickActions(payload);
+        })
+        .catch(() => undefined);
+    } catch {
+      // 忽略配置读取异常
+    }
+    let unsubscribeConfig: (() => void) | null = null;
+    try {
+      unsubscribeConfig = window.deskBuddy.agent.onPerformanceConfig((payload) => {
+        if (!disposed) applyQuickActions(payload);
+      });
+    } catch {
+      // 忽略订阅异常
+    }
+    return () => {
+      disposed = true;
+      if (typeof unsubscribeConfig === 'function') unsubscribeConfig();
+    };
+  }, []);
 
   // 创建语音编排器；设置通过 ref 实时读取，保证设置页改动即时生效
   useEffect(() => {
@@ -826,7 +862,7 @@ export function ChatWindow() {
           toolCards={toolCardsNode}
           placeholder="和 Sylvie 说点什么…（按住 Alt 说话）"
           disabled={disabled}
-          quickActions={QUICK_ACTIONS}
+          quickActions={quickActions}
           onQuickAction={handleQuickAction}
         />
         {loading ? (

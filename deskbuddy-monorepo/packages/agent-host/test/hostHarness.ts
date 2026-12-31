@@ -6,6 +6,7 @@ import type {
   ConfirmRequest,
   DeskBuddyPlugin,
   MemoryEntry,
+  PerformanceContentConfig,
   PetStateHint,
   PluginLogger,
   PluginPaths,
@@ -47,6 +48,7 @@ export interface HarnessOptions {
   logger?: Partial<PluginLogger>;
   maxToolSteps?: number;
   actionCatalog?: ActionCatalog;
+  performanceContent?: PerformanceContentConfig;
   now?: () => number;
 }
 
@@ -113,6 +115,9 @@ export async function createHarness(options: HarnessOptions = {}) {
     now: options.now ?? (() => 1735689600000),
     ...(options.maxToolSteps !== undefined ? { maxToolSteps: options.maxToolSteps } : {}),
     ...(options.actionCatalog ? { getActionCatalog: () => options.actionCatalog as ActionCatalog } : {}),
+    ...(options.performanceContent
+      ? { getPerformanceContent: () => options.performanceContent }
+      : {}),
   });
   hostRef.current = host;
 

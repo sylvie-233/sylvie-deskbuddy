@@ -10,5 +10,6 @@ export type * from './atlas';
 export type * from './characterModel';
 export type * from './chat';
 export type * from './speech';
+export type * from './performanceContent';
 export type * from './events';
 export type * from './ipc';

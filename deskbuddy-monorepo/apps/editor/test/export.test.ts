@@ -3,6 +3,7 @@ import type {
   AtlasDocument,
   LineTemplateFile,
   PerformanceCandidate,
+  PerformanceContentFile,
   PerformancePoolFile,
   PerformanceTuningFile,
 } from '@deskbuddy/types';
@@ -21,6 +22,7 @@ import {
   exportAssetMappingFile,
   exportJsonText,
   exportLineTemplatesFile,
+  exportPerformanceContentFile,
   exportPerformancePoolFile,
   exportTuningFile,
   parseProject,
@@ -37,6 +39,7 @@ import {
 import {
   validateAtlasDocument,
   validateLineTemplatesFile,
+  validatePerformanceContentFile,
   validatePerformancePoolFile,
   validateProject,
   validateTuningFile,
@@ -267,7 +270,7 @@ describe('export 导出文件构造', () => {
 });
 
 describe('export buildExport', () => {
-  it('合法工程生成 5 个 JSON 文件，路径与内容可再次通过产物校验', () => {
+  it('合法工程生成 6 个 JSON 文件，路径与内容可再次通过产物校验', () => {
     const project = createValidProject();
     const result = buildExport(project);
     expect(result.ok).toBe(true);
@@ -277,6 +280,7 @@ describe('export buildExport', () => {
       EXPORT_PATHS.lines,
       EXPORT_PATHS.tuning,
       EXPORT_PATHS.assetMapping,
+      EXPORT_PATHS.performanceContent,
       EXPORT_PATHS.atlasJson,
     ]);
     for (const file of result.files) {
@@ -301,6 +305,12 @@ describe('export buildExport', () => {
     const mapping = parseJsonFile<AssetMappingFile>(result, EXPORT_PATHS.assetMapping);
     expect(mapping).toEqual(exportAssetMappingFile(project));
     expect(mapping.mapping).toEqual(project.assetMapping);
+
+    const content = parseJsonFile<PerformanceContentFile>(result, EXPORT_PATHS.performanceContent);
+    expect(content).toEqual(exportPerformanceContentFile(project));
+    expect(content.formatVersion).toBe(EDITOR_FORMAT_VERSION);
+    expect(content.content).toEqual(project.performanceContent);
+    expect(validatePerformanceContentFile(content)).toEqual([]);
 
     const atlas = parseJsonFile<AtlasDocument>(result, EXPORT_PATHS.atlasJson);
     expect(atlas).toEqual(result.atlas?.document);
@@ -350,7 +360,7 @@ describe('export buildExport', () => {
     const project = addFrame(createValidProject(), makeFrame('frame_extra', 'idle_extra', { x: 128, y: 0 }));
     const result = buildExport(project);
     expect(result.ok).toBe(true);
-    expect(result.files).toHaveLength(5);
+    expect(result.files).toHaveLength(6);
     expect(result.issues.some((issue) => issue.severity === 'error')).toBe(false);
     expect(
       result.issues.some((issue) => issue.severity === 'warn' && issue.code === 'FRAME_UNUSED'),
@@ -371,7 +381,7 @@ describe('export buildExport', () => {
     ]);
     const result = buildExport(project);
     expect(result.ok).toBe(true);
-    expect(result.files).toHaveLength(5);
+    expect(result.files).toHaveLength(6);
     expect(
       result.issues.some((issue) => issue.severity === 'warn' && issue.code === 'CANDIDATE_NO_LINE'),
     ).toBe(true);

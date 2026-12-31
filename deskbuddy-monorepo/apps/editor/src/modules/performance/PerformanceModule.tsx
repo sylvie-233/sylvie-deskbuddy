@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import BeatTimelinePanel from './BeatTimelinePanel';
 import CandidatePoolPanel from './CandidatePoolPanel';
+import ContentConfigPanel from './ContentConfigPanel';
 import LineTemplatePanel from './LineTemplatePanel';
 import SimulationConsole from './SimulationConsole';
 import { PERFORMANCE_SECTIONS } from './performanceHelpers';
@@ -15,7 +16,7 @@ export interface PerformanceModuleProps {
 }
 
 /**
- * 演出编排模块：候选池 / 节拍时间线 / 台词模板 / 演出模拟四个子页签。
+ * 演出编排模块：候选池 / 节拍时间线 / 台词模板 / 演出内容 / 演出模拟五个子页签。
  * 所有编辑写入 store 的 project；校验、模拟结果与预览由 store 统一驱动。
  */
 export default function PerformanceModule({ initialSection = 'candidates' }: PerformanceModuleProps) {
@@ -63,6 +64,7 @@ export default function PerformanceModule({ initialSection = 'candidates' }: Per
         {section === 'candidates' ? <CandidatePoolPanel onOpenSection={setSection} /> : null}
         {section === 'timeline' ? <BeatTimelinePanel /> : null}
         {section === 'lines' ? <LineTemplatePanel onOpenCandidate={openCandidate} /> : null}
+        {section === 'content' ? <ContentConfigPanel /> : null}
         {section === 'simulation' ? <SimulationConsole /> : null}
       </div>
     </div>

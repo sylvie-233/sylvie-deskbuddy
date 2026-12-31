@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BuddyError, createActionCatalog } from '@deskbuddy/core';
+import { BuddyError, createActionCatalog, createDefaultPerformanceContentConfig } from '@deskbuddy/core';
 import type { LlmStreamEvent } from '@deskbuddy/llm';
 import type {
   AppSettings,
@@ -1561,6 +1561,28 @@ describe('AgentHost.chat 表演短指令', () => {
     ]);
     const done = first(eventsOfType(harness.events, 'done'));
     expect(done.message.content).toBe('找到了相关视频。');
+  });
+
+  it('使用外部演出内容配置的自定义指令规则与台词', async () => {
+    const content = createDefaultPerformanceContentConfig();
+    content.commands.rules.unshift({
+      id: 'custom_moonwalk',
+      label: '太空步',
+      action: 'dance',
+      emotion: 'excited',
+      effect: 'stars',
+      intensity: 0.9,
+      line: '看我的太空步！',
+      patterns: ['太空步'],
+    });
+    const harness = await createHarness({ handlers: [], performanceContent: content });
+    await harness.host.chat({ sessionId: 'custom-perform', message: '来个太空步' }, harness.emit);
+    expect(harness.llm.requests).toHaveLength(0);
+    const perform = first(eventsOfType(harness.events, 'perform'));
+    expect(perform.action).toBe('dance');
+    expect(perform.label).toBe('太空步');
+    expect(perform.effect).toBe('stars');
+    expect(first(eventsOfType(harness.events, 'chunk')).delta).toBe('看我的太空步！');
   });
 
   it('已中止的请求不会播放表演指令', async () => {

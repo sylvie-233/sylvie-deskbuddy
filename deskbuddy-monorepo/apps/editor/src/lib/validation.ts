@@ -3,13 +3,14 @@ import type {
   LineTemplate,
   LineTemplateFile,
   MoodLabel,
+  PerformanceContentFile,
   PerformanceEvent,
   PerformancePoolFile,
   PerformanceTuningFile,
   PetAction,
   PetEmotion,
 } from '@deskbuddy/types';
-import { isActionName } from '@deskbuddy/core';
+import { isActionName, validatePerformanceContent } from '@deskbuddy/core';
 import {
   AFFINITY_LEVELS,
   EDITOR_FORMAT_VERSION,
@@ -1018,6 +1019,27 @@ export function validateProject(project: EditorProject): ValidationIssue[] {
     requireBeatsForAllEvents: false,
   });
 
+  // ── 演出全外置内容 ──
+  const contentResult = validatePerformanceContent(project.performanceContent);
+  for (const item of contentResult.errors) {
+    push(
+      issues,
+      'error',
+      'PERFORMANCE_CONTENT_INVALID',
+      item.message,
+      item.path ? `performanceContent.${item.path}` : 'performanceContent',
+    );
+  }
+  for (const item of contentResult.warnings) {
+    push(
+      issues,
+      'warn',
+      'PERFORMANCE_CONTENT_WARN',
+      item.message,
+      item.path ? `performanceContent.${item.path}` : 'performanceContent',
+    );
+  }
+
   // ── 分层变形（P2 预留） ──
   const deformRaw: unknown = project.deform;
   if (isRecord(deformRaw) && deformRaw.enabled === true) {
@@ -1272,6 +1294,40 @@ export function validateTuningFile(file: PerformanceTuningFile): ValidationIssue
     requireAllTopLevel: true,
     requireBeatsForAllEvents: true,
   });
+  return issues;
+}
+
+export function validatePerformanceContentFile(file: PerformanceContentFile): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const raw: unknown = file;
+  if (!isRecord(raw)) {
+    push(issues, 'error', 'PERFORMANCE_CONTENT_INVALID', '演出内容文件必须是对象');
+    return issues;
+  }
+  validateFormatVersion(raw.formatVersion, 'formatVersion', issues);
+  if (!isRecord(raw.content)) {
+    push(issues, 'error', 'PERFORMANCE_CONTENT_INVALID', '演出内容文件缺少 content 对象', 'content');
+    return issues;
+  }
+  const result = validatePerformanceContent(raw.content);
+  for (const item of result.errors) {
+    push(
+      issues,
+      'error',
+      'PERFORMANCE_CONTENT_INVALID',
+      item.message,
+      item.path ? `content.${item.path}` : 'content',
+    );
+  }
+  for (const item of result.warnings) {
+    push(
+      issues,
+      'warn',
+      'PERFORMANCE_CONTENT_WARN',
+      item.message,
+      item.path ? `content.${item.path}` : 'content',
+    );
+  }
   return issues;
 }
 
