@@ -235,6 +235,8 @@ export function PetWindow() {
   const stageReadyRef = useRef(false);
   const confirmOpenRef = useRef(false);
   const initErrorRef = useRef(false);
+  const modelPayloadStatusRef = useRef<'ready' | 'invalid' | 'none'>('none');
+  const modelLoadedFromRef = useRef<string | null>(null);
   const welcomeShownRef = useRef(false);
   const lastClickAtRef = useRef(0);
 
@@ -689,6 +691,13 @@ export function PetWindow() {
       logAtlasDiagnostics(atlasResult);
       logCharacterModelDiagnostics(modelResult.payload);
       const initialModel = isValidCharacterModelPayload(modelResult.payload) ? modelResult.payload : null;
+      modelPayloadStatusRef.current =
+        initialModel !== null
+          ? 'ready'
+          : modelResult.payload?.status === 'invalid'
+            ? 'invalid'
+            : 'none';
+      modelLoadedFromRef.current = modelResult.payload?.loadedFrom ?? null;
 
       if (snapshotResult?.settings) {
         settingsRef.current = snapshotResult.settings;
@@ -867,6 +876,9 @@ export function PetWindow() {
         const payload = result.payload;
         logCharacterModelDiagnostics(payload);
         const nextModel = isValidCharacterModelPayload(payload) ? payload : null;
+        modelPayloadStatusRef.current =
+          nextModel !== null ? 'ready' : payload?.status === 'invalid' ? 'invalid' : 'none';
+        modelLoadedFromRef.current = payload?.loadedFrom ?? null;
         const signature = characterModelSignature(nextModel);
         if (signature === currentModelSignature) return;
         currentModelSignature = signature;
@@ -1260,6 +1272,16 @@ export function PetWindow() {
         });
       }
 
+      // 只读调试快照：E2E 用于断言模型运行时状态、动作与参数；不含任何敏感信息
+      window.__deskBuddyPetDebug = () => {
+        const handle = gameRef.current;
+        return {
+          modelPayloadStatus: modelPayloadStatusRef.current,
+          modelLoadedFrom: modelLoadedFromRef.current,
+          scene: handle ? handle.scene.getCharacterModelDebugState() : null,
+        };
+      };
+
       // 启动待机主动演出调度（设置可随时开关）
       scheduleAmbient();
     };
@@ -1277,6 +1299,9 @@ export function PetWindow() {
 
     return () => {
       disposed = true;
+      if (typeof window !== 'undefined' && window.__deskBuddyPetDebug) {
+        delete window.__deskBuddyPetDebug;
+      }
       clearScriptTimer();
       clearAmbientTimer();
       if (tickTimer !== null) {

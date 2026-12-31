@@ -11,7 +11,9 @@
  *   4. 会话创建 + chat 流式事件（search_files 工具调用 → 结果 → done）；
  *   5. 宠物窗收到 phase 广播；
  *   6. userData 落盘（plugin-calls.jsonl、sessions/*.json、config/settings.json、traces）；
- *   7. 打开聊天窗并验证 .chat-root / 面板标题 / 输入框 / 历史消息，保存截图。
+ *   7. 打开聊天窗并验证 .chat-root / 面板标题 / 输入框 / 历史消息，保存截图；
+ *   8. 示例角色模型包（userData/models）：分层模型加载、自定义动作 look_around、
+ *      眨眼/待机呼吸参数变化、损坏模型回退占位角色。
  *
  * 运行：
  *   pnpm --filter @deskbuddy/desktop test:e2e
@@ -37,6 +39,8 @@ const TMP_DIR = path.join(os.tmpdir(), `deskbuddy-e2e-${process.pid}`);
 const USER_DATA_DIR = path.join(TMP_DIR, 'userData');
 const WORKSPACE_DIR = path.join(TMP_DIR, 'workspace');
 const DEMO_FILE_NAME = 'readme-demo.txt';
+const DEMO_MODEL_SOURCE_DIR = path.join(DESKTOP_DIR, 'config', 'demo-model');
+const MODEL_ACTION_MESSAGE = '看看四周';
 const CHAT_MESSAGE = '帮我找一下 readme 相关的文件';
 const SESSION_TITLE = 'E2E 冒烟会话';
 const EXPECTED_PLUGINS = [
@@ -323,6 +327,12 @@ async function prepareEnvironment() {
   await fs.rm(TMP_DIR, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
   await fs.mkdir(USER_DATA_DIR, { recursive: true });
   await fs.mkdir(WORKSPACE_DIR, { recursive: true });
+  const demoModelJson = path.join(DEMO_MODEL_SOURCE_DIR, 'model.json');
+  assert(
+    await existsFile(demoModelJson),
+    `缺少示例模型包（请先运行 node scripts/generate-demo-model.mjs）：${demoModelJson}`,
+  );
+  await fs.cp(DEMO_MODEL_SOURCE_DIR, path.join(USER_DATA_DIR, 'models'), { recursive: true });
   const demoPath = path.join(WORKSPACE_DIR, DEMO_FILE_NAME);
   await fs.writeFile(
     demoPath,
@@ -350,6 +360,7 @@ function buildEnv() {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_OPTIONS;
   delete env.DESKBUDDY_CONFIG_DIR;
+  delete env.DESKBUDDY_MODEL_DIR;
   delete env.DESKBUDDY_E2E_DEVTOOLS;
   env.DESKBUDDY_USER_DATA = USER_DATA_DIR;
   env.DESKBUDDY_E2E_MOCK_LLM = '1';
@@ -389,6 +400,7 @@ function createDiag(attempt, exePath, extraArgs) {
     plugins: null,
     perf: null,
     atlas: null,
+    characterModel: null,
     userData: null,
     settingsBroadcastCount: 0,
   };
@@ -823,6 +835,331 @@ async function checkAtlasAssets(petWindow, exePath, diag) {
     'atlas',
     `agent.getAtlasAssets() 返回合法载荷：frames=${payload.document.frames.length} animations=${payload.document.animations.length} loadedFrom=${payload.loadedFrom} warnings=${diag.atlas.warnings}`,
   );
+}
+
+async function waitForPetModelReady(petWindow, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  let snapshot = null;
+  while (Date.now() < deadline) {
+    snapshot = await petWindow.evaluate(() => window.__deskBuddyPetDebug?.() ?? null);
+    const scene = snapshot && snapshot.scene ? snapshot.scene : null;
+    if (scene && (scene.status === 'ready' || scene.status === 'fallback')) return snapshot;
+    await sleep(80);
+  }
+  throw new Error(`等待角色模型运行时就绪超时（${timeoutMs}ms）：${safeJson(snapshot)}`);
+}
+
+async function samplePetDebug(petWindow, durationMs) {
+  return petWindow.evaluate(async (ms) => {
+    const samples = [];
+    const start = performance.now();
+    while (performance.now() - start < ms) {
+      const snapshot = window.__deskBuddyPetDebug?.();
+      const scene = snapshot && snapshot.scene ? snapshot.scene : null;
+      if (scene && scene.parameters) {
+        samples.push({
+          action: scene.currentAction,
+          speaking: scene.speaking,
+          parameters: { ...scene.parameters },
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return samples;
+  }, durationMs);
+}
+
+async function checkCharacterModel(petWindow, diag) {
+  const payload = await petWindow.evaluate(() => window.deskBuddy.agent.getCharacterModel());
+  assert(payload, 'agent.getCharacterModel() 返回空（应加载 userData/models 示例模型包）');
+  assert(
+    payload.status === 'ready',
+    `agent.getCharacterModel() 应返回 ready：${safeJson({ status: payload.status, errors: payload.errors })}`,
+  );
+  assert(
+    payload.document && payload.document.modelId === 'demo',
+    `角色模型 modelId 应为 demo：${safeJson(payload.document && payload.document.modelId)}`,
+  );
+  const expectedModelJson = path.join(USER_DATA_DIR, 'models', 'model.json');
+  assert(
+    samePath(payload.loadedFrom, expectedModelJson),
+    `角色模型 loadedFrom 应指向 userData/models/model.json：${safeJson(payload.loadedFrom)}`,
+  );
+  const actions = Array.isArray(payload.document.motions)
+    ? payload.document.motions.map((motion) => motion.action)
+    : [];
+  assert(
+    actions.includes('idle') && actions.includes('look_around'),
+    `示例模型 motions 应包含 idle 与 look_around：${safeJson(actions)}`,
+  );
+  const imageNames = Object.keys(payload.images ?? {}).sort();
+  assert(
+    imageNames.length >= 5,
+    `示例模型应加载至少 5 张分层贴图：${safeJson(imageNames)}`,
+  );
+  log(
+    'model',
+    `agent.getCharacterModel() ready：modelId=${payload.document.modelId} loadedFrom=${payload.loadedFrom} actions=${safeJson(actions)} images=${safeJson(imageNames)}`,
+  );
+
+  const ready = await waitForPetModelReady(petWindow);
+  const scene = ready.scene;
+  assert(
+    scene.status === 'ready',
+    `宠物窗模型运行时未就绪（回退原因：${String(scene.error ?? '无')}；WebGL 渲染器可能是前置条件）`,
+  );
+  assert(scene.meshCount >= 6, `模型网格数应 ≥6，实际 ${String(scene.meshCount)}`);
+  assert(scene.placeholderVisible === false, '模型就绪后应隐藏程序化占位角色');
+  log(
+    'model',
+    `宠物窗模型运行时 ready：meshCount=${scene.meshCount}，参数键=${safeJson(Object.keys(scene.parameters ?? {}))}`,
+  );
+
+  // 待机呼吸 + 自动眨眼采样（idle 循环 3000ms，眨眼间隔 1500~2000ms）
+  const samples = await samplePetDebug(petWindow, 3200);
+  assert(samples.length > 20, `模型参数采样过少：${samples.length}`);
+  const breathValues = samples
+    .map((sample) => sample.parameters.breath)
+    .filter((value) => typeof value === 'number');
+  const breathRange = Math.max(...breathValues) - Math.min(...breathValues);
+  assert(
+    Number.isFinite(breathRange) && breathRange > 0.15,
+    `待机呼吸参数变化不足（应随 idle 动作起伏）：${breathRange.toFixed(3)}`,
+  );
+  const eyeLeft = samples
+    .map((sample) => sample.parameters.eyeOpenLeft)
+    .filter((value) => typeof value === 'number');
+  const eyeRight = samples
+    .map((sample) => sample.parameters.eyeOpenRight)
+    .filter((value) => typeof value === 'number');
+  const minEyeLeft = Math.min(...eyeLeft);
+  const minEyeRight = Math.min(...eyeRight);
+  // 欢迎语会切到 happy 表情（基线 eyeOpen=0.35），眨眼需明显低于该基线（约 0.08）
+  assert(
+    minEyeLeft < 0.25 && minEyeRight < 0.25,
+    `未观察到自动眨眼（eyeOpenLeft 最小 ${minEyeLeft}，eyeOpenRight 最小 ${minEyeRight}）`,
+  );
+  const blinkFrames = samples.filter(
+    (sample) => sample.parameters.eyeOpenLeft < 0.25 && sample.parameters.eyeOpenRight < 0.25,
+  ).length;
+  assert(blinkFrames >= 2, `眨眼采样帧过少：${blinkFrames}`);
+  diag.characterModel = {
+    payload: {
+      modelId: payload.document.modelId,
+      loadedFrom: payload.loadedFrom,
+      actions,
+      imageNames,
+      meshCount: scene.meshCount,
+    },
+    idle: {
+      samples: samples.length,
+      breathRange: Number(breathRange.toFixed(3)),
+      minEyeLeft: Number(minEyeLeft.toFixed(3)),
+      minEyeRight: Number(minEyeRight.toFixed(3)),
+      blinkFrames,
+    },
+    action: null,
+    fallback: null,
+  };
+  log(
+    'model',
+    `待机参数采样 ${samples.length} 次：breath 范围=${breathRange.toFixed(2)}，眨眼帧=${blinkFrames}（eyeOpen 最小 ${minEyeLeft.toFixed(2)}/${minEyeRight.toFixed(2)}）`,
+  );
+}
+
+async function runModelActionChat(petWindow, session, diag) {
+  await petWindow.evaluate(() => {
+    const w = window;
+    w.__e2eEvents = [];
+    w.__e2eTerminal = null;
+    w.__e2eModelSamples = [];
+    if (w.__e2eModelSampler) clearInterval(w.__e2eModelSampler);
+    w.__e2eModelSampler = setInterval(() => {
+      const snapshot = w.__deskBuddyPetDebug?.();
+      const scene = snapshot && snapshot.scene ? snapshot.scene : null;
+      if (!scene) return;
+      w.__e2eModelSamples.push({
+        action: scene.currentAction,
+        isActionActive: scene.isActionActive,
+        lastEffect: scene.lastEffect,
+        speaking: scene.speaking,
+        parameters: scene.parameters ? { ...scene.parameters } : null,
+      });
+    }, 30);
+  });
+
+  const startResult = await petWindow.evaluate(
+    ({ sessionId, message }) => {
+      const w = window;
+      try {
+        w.__e2eCancel = w.deskBuddy.agent.chat({ sessionId, message }, (event) => {
+          w.__e2eEvents.push(event);
+          if (
+            event &&
+            (event.type === 'done' || event.type === 'error' || event.type === 'cancelled')
+          ) {
+            w.__e2eTerminal = event;
+          }
+        });
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error && error.message ? String(error.message) : String(error) };
+      }
+    },
+    { sessionId: session.id, message: MODEL_ACTION_MESSAGE },
+  );
+  assert(startResult.ok, `模型动作聊天 agent.chat() 调用失败：${startResult.error}`);
+  log('model', `已发起模型自定义动作聊天：${MODEL_ACTION_MESSAGE}`);
+
+  const deadline = Date.now() + CHAT_TIMEOUT_MS;
+  let terminal = null;
+  while (Date.now() < deadline) {
+    const poll = await petWindow.evaluate(() => ({
+      terminal: window.__e2eTerminal,
+      trace: Array.isArray(window.__e2eEvents)
+        ? window.__e2eEvents.map((event) => (event && typeof event.type === 'string' ? event.type : '?')).join(',')
+        : '',
+    }));
+    if (poll.terminal) {
+      terminal = poll.terminal;
+      break;
+    }
+    await sleep(80);
+  }
+  assert(terminal, `等待模型动作聊天终态超时：${MODEL_ACTION_MESSAGE}`);
+  assert(
+    terminal.type === 'done',
+    `模型动作聊天终态应为 done：${safeJson(terminal.error ?? terminal)}`,
+  );
+
+  // 等动作与事件采样完整（look_around 1600ms，并等待结束后回到待机）
+  await sleep(1900);
+  const result = await petWindow.evaluate(() => {
+    const w = window;
+    if (w.__e2eModelSampler) clearInterval(w.__e2eModelSampler);
+    w.__e2eModelSampler = null;
+    return {
+      events: Array.isArray(w.__e2eEvents) ? w.__e2eEvents : [],
+      samples: Array.isArray(w.__e2eModelSamples) ? w.__e2eModelSamples : [],
+    };
+  });
+
+  const events = result.events;
+  const trace = events
+    .map((event) => (event && typeof event.type === 'string' ? event.type : '?'))
+    .join(' → ');
+  assert(
+    events.some(
+      (event) => event && event.type === 'tool_call' && event.tool === 'set_pet_state',
+    ),
+    `模型动作聊天未调用 set_pet_state：${trace}`,
+  );
+  const phase = events.find(
+    (event) => event && event.type === 'phase' && event.action === 'look_around',
+  );
+  assert(phase, `模型动作聊天未收到携带 look_around 的 phase：${trace}`);
+  const errorEvents = events.filter((event) => event && event.type === 'error');
+  assert(errorEvents.length === 0, `模型动作聊天出现 error 事件：${safeJson(errorEvents)}`);
+
+  const samples = result.samples;
+  const actionFrames = samples.filter((sample) => sample.action === 'look_around');
+  assert(actionFrames.length > 0, `宠物窗未采样到 look_around 动作：${samples.length} 帧`);
+  const headValues = actionFrames
+    .map((sample) => sample.parameters && sample.parameters.headAngleX)
+    .filter((value) => typeof value === 'number');
+  const maxAbsHead = Math.max(...headValues.map((value) => Math.abs(value)));
+  assert(
+    maxAbsHead > 8,
+    `look_around 期间 headAngleX 关键形变化不足（最大绝对值 ${maxAbsHead.toFixed(2)}）`,
+  );
+  const mouthValues = actionFrames
+    .map((sample) => sample.parameters && sample.parameters.mouthOpen)
+    .filter((value) => typeof value === 'number');
+  const maxMouth = Math.max(...mouthValues);
+  assert(
+    maxMouth > 0.05,
+    `look_around 期间 mouthOpen 未随动作变化（最大 ${maxMouth.toFixed(3)}）`,
+  );
+  assert(
+    samples.some((sample) => sample.lastEffect === 'sparkle'),
+    'look_around 的 effect 事件未触发特效（lastEffect 未出现 sparkle）',
+  );
+  let lastActionIndex = -1;
+  for (let index = 0; index < samples.length; index += 1) {
+    if (samples[index] && samples[index].action === 'look_around') lastActionIndex = index;
+  }
+  const trailingIdle = samples
+    .slice(lastActionIndex + 1)
+    .some((sample) => sample && sample.action !== 'look_around' && sample.isActionActive !== true);
+  assert(trailingIdle, 'look_around 动作结束后未回到待机');
+  diag.characterModel.action = {
+    message: MODEL_ACTION_MESSAGE,
+    trace,
+    sampleCount: samples.length,
+    actionFrames: actionFrames.length,
+    maxAbsHeadAngleX: Number(maxAbsHead.toFixed(2)),
+    maxMouthOpen: Number(maxMouth.toFixed(3)),
+    effectTriggered: true,
+  };
+  log(
+    'model',
+    `模型自定义动作通过：set_pet_state(look_around)，采样 ${samples.length} 帧（动作帧 ${actionFrames.length}），headAngleX 最大 |${maxAbsHead.toFixed(1)}|，mouthOpen 最大 ${maxMouth.toFixed(2)}，特效 sparkle 已触发，结束后回待机`,
+  );
+}
+
+async function checkCharacterModelFallback(petWindow, diag) {
+  const modelJsonPath = path.join(USER_DATA_DIR, 'models', 'model.json');
+  await fs.writeFile(modelJsonPath, '{ "formatVersion": "1.0.0", "modelId": broken', 'utf8');
+  const reloaded = await petWindow.evaluate(() => window.deskBuddy.agent.reloadCharacterModel());
+  assert(
+    reloaded && reloaded.status === 'invalid' && reloaded.document === null,
+    `损坏模型重载应返回 invalid：${safeJson(reloaded && { status: reloaded.status, errors: reloaded.errors })}`,
+  );
+  assert(
+    Array.isArray(reloaded.errors) && reloaded.errors.length > 0,
+    `损坏模型重载应带校验错误：${safeJson(reloaded.errors)}`,
+  );
+
+  const deadline = Date.now() + 15_000;
+  let snapshot = null;
+  while (Date.now() < deadline) {
+    snapshot = await petWindow.evaluate(() => window.__deskBuddyPetDebug?.() ?? null);
+    const scene = snapshot && snapshot.scene ? snapshot.scene : null;
+    if (
+      snapshot &&
+      snapshot.modelPayloadStatus === 'invalid' &&
+      scene &&
+      scene.status === 'none' &&
+      scene.placeholderVisible === true &&
+      scene.meshCount === 0
+    ) {
+      break;
+    }
+    await sleep(100);
+  }
+  const scene = snapshot && snapshot.scene ? snapshot.scene : null;
+  assert(
+    snapshot &&
+      snapshot.modelPayloadStatus === 'invalid' &&
+      scene &&
+      scene.status === 'none' &&
+      scene.placeholderVisible === true &&
+      scene.meshCount === 0,
+    `损坏模型后未回退程序化占位角色：${safeJson(snapshot)}`,
+  );
+  log(
+    'model',
+    `损坏模型回退通过：reload status=invalid errors=${reloaded.errors.length}，宠物窗回退程序化占位角色（modelPayloadStatus=invalid, scene=none, placeholderVisible=true）`,
+  );
+  diag.characterModel.fallback = {
+    reloadStatus: reloaded.status,
+    errors: reloaded.errors.slice(0, 5),
+    modelPayloadStatus: snapshot.modelPayloadStatus,
+    sceneStatus: scene.status,
+    placeholderVisible: scene.placeholderVisible,
+  };
+  const fallbackShot = path.join(SCREENSHOT_DIR, 'pet-fallback.png');
+  await takeScreenshot(petWindow, fallbackShot, diag, 'pet-fallback');
 }
 
 async function createSession(petWindow, diag) {
@@ -1497,11 +1834,14 @@ async function runAttempt({ exePath, extraArgs, diag }) {
   await checkPlugins(petWindow, diag);
   await checkPerformanceConfig(petWindow, exePath, diag);
   await checkAtlasAssets(petWindow, exePath, diag);
+  await checkCharacterModel(petWindow, diag);
   const session = await createSession(petWindow, diag);
   const chat = await runChat(petWindow, session, diag);
   await verifyUserData(diag, session, chat.finalText);
+  await runModelActionChat(petWindow, session, diag);
 
   const petResult = await capturePetAndCheckStage(app, petWindow, diag);
+  await checkCharacterModelFallback(petWindow, diag);
   const chatResult = await openChatWindowAndVerify(app, petWindow, diag, session, chat.finalText);
 
   return {
@@ -1526,6 +1866,7 @@ async function runAttempt({ exePath, extraArgs, diag }) {
     plugins: diag.plugins,
     performance: diag.perf,
     atlas: diag.atlas,
+    characterModel: diag.characterModel,
     chat: {
       sessionId: session.id,
       events: diag.eventsTrace,
@@ -1600,6 +1941,12 @@ function printSummary(summary) {
     summary.atlas && summary.atlas.present
       ? `atlas frames=${summary.atlas.frames} animations=${summary.atlas.animations} loadedFrom=${summary.atlas.loadedFrom}`
       : 'atlas 未导出（getAtlasAssets 返回 null）',
+  );
+  log(
+    'summary',
+    summary.characterModel
+      ? `characterModel modelId=${summary.characterModel.payload.modelId} meshes=${summary.characterModel.payload.meshCount} blinkFrames=${summary.characterModel.idle.blinkFrames} look_around frames=${summary.characterModel.action ? summary.characterModel.action.actionFrames : 0} fallback=${summary.characterModel.fallback ? summary.characterModel.fallback.reloadStatus : '未测'}`
+      : 'characterModel 未测试',
   );
   log(
     'summary',
