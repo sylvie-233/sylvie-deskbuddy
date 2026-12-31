@@ -19,9 +19,13 @@ import { ChatToolCard } from './ChatToolCard';
 /** 空状态与输入区快捷指令：一键让角色表演或开启轻松对话 */
 const QUICK_ACTIONS: ChatQuickAction[] = [
   { label: '跳个舞', prompt: '跳个舞' },
+  { label: '唱首歌', prompt: '唱首歌' },
   { label: '转个圈', prompt: '转个圈' },
   { label: '比个心', prompt: '比个心' },
   { label: '挥挥手', prompt: '挥挥手' },
+  { label: '拍拍手', prompt: '拍拍手' },
+  { label: '害羞一下', prompt: '害羞一下' },
+  { label: '摆个pose', prompt: '摆个pose' },
   { label: '伸个懒腰', prompt: '伸个懒腰' },
   { label: '夸夸我', prompt: '夸夸我今天很棒' },
 ];
