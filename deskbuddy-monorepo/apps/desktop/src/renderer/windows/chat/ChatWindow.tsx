@@ -5,8 +5,9 @@ import type { AppSettingsWithoutSecrets } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
 import { toUiError } from '../../lib/errors';
 import {
-  ObservedAsrProvider,
+  SettingsAwareAsrProvider,
   appendTranscript,
+  hasAudioCaptureSupport,
   readSpeechAvailability,
   speechSettingsFrom,
 } from '../../lib/speech';
@@ -48,13 +49,13 @@ export function ChatWindow() {
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [partialTranscript, setPartialTranscript] = useState('');
-  const [micAvailable, setMicAvailable] = useState<boolean>(
-    () => readSpeechAvailability().ui.asr,
-  );
+  const [speechAvailability] = useState(() => readSpeechAvailability());
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [settings, setSettings] = useState<AppSettingsWithoutSecrets | null>(null);
 
   const speechRef = useRef<SpeechController | null>(null);
   const settingsRef = useRef<AppSettingsWithoutSecrets | null>(null);
+  const apiKeyConfiguredRef = useRef(false);
   const micBusyRef = useRef(false);
   const speechErrorRef = useRef<unknown>(null);
   const listeningRef = useRef(false);
@@ -111,21 +112,25 @@ export function ChatWindow() {
       }
     };
 
-    const asr = new ObservedAsrProvider({
-      onRuntimeError: (speechError) => {
-        if (disposed) return;
-        speechErrorRef.current = speechError;
-        const active = speechRef.current;
-        if (listeningRef.current || active?.listening) {
-          updateListening(false);
-          setPartialTranscript('');
-          if (active) void active.cancelListening();
-        }
-        notifySpeechError('语音输入失败', speechError);
-      },
-      onRecognitionEnd: () => {
-        if (disposed) return;
-        void finalizeFromRuntime();
+    const asr = new SettingsAwareAsrProvider({
+      getSettings: () => settingsRef.current?.speech,
+      isApiKeyConfigured: () => apiKeyConfiguredRef.current,
+      callbacks: {
+        onRuntimeError: (speechError) => {
+          if (disposed) return;
+          speechErrorRef.current = speechError;
+          const active = speechRef.current;
+          if (listeningRef.current || active?.listening) {
+            updateListening(false);
+            setPartialTranscript('');
+            if (active) void active.cancelListening();
+          }
+          notifySpeechError('语音输入失败', speechError);
+        },
+        onRecognitionEnd: () => {
+          if (disposed) return;
+          void finalizeFromRuntime();
+        },
       },
     });
 
@@ -147,7 +152,6 @@ export function ChatWindow() {
       },
     });
     speechRef.current = controller;
-    setMicAvailable(readSpeechAvailability().ui.asr);
     return () => {
       disposed = true;
       if (speechRef.current === controller) speechRef.current = null;
@@ -157,14 +161,40 @@ export function ChatWindow() {
     };
   }, [notifySpeechError, updateListening]);
 
-  // 读取并订阅设置更新（ASR 开关即时生效）
+  // 读取并订阅设置更新（ASR 开关/提供方与 API Key 状态即时生效）
   useEffect(() => {
     let cancelled = false;
-    const applySettings = (next: AppSettingsWithoutSecrets) => {
+    const applyApiKeyConfigured = (value: unknown) => {
+      if (typeof value !== 'boolean') return;
+      apiKeyConfiguredRef.current = value;
+      setApiKeyConfigured(value);
+    };
+    const refreshApiKeyConfigured = () => {
+      try {
+        void window.deskBuddy.settings
+          .get()
+          .then((snapshot) => {
+            if (!cancelled) applyApiKeyConfigured(snapshot?.apiKeyConfigured);
+          })
+          .catch(() => {
+            // 忽略，保留已有状态
+          });
+      } catch {
+        // settings API 不可用时忽略
+      }
+    };
+    const applySettings = (next: AppSettingsWithoutSecrets, keyConfigured?: unknown) => {
       if (cancelled || !next) return;
+      const previousProvider = settingsRef.current?.speech?.asrProvider ?? 'web-speech';
       settingsRef.current = next;
       setSettings(next);
-      if (next.speech?.asrEnabled === false && speechRef.current?.listening) {
+      if (typeof keyConfigured === 'boolean') applyApiKeyConfigured(keyConfigured);
+      const nextProvider = next.speech?.asrProvider ?? 'web-speech';
+      const shouldStop =
+        (next.speech?.asrEnabled === false && speechRef.current?.listening) ||
+        (previousProvider !== nextProvider &&
+          (speechRef.current?.listening || listeningRef.current || micBusyRef.current));
+      if (shouldStop && speechRef.current) {
         void speechRef.current.cancelListening();
         updateListening(false);
         setPartialTranscript('');
@@ -175,6 +205,7 @@ export function ChatWindow() {
     try {
       const maybe = window.deskBuddy?.pet?.onSettingsUpdated?.((next) => {
         applySettings(next);
+        refreshApiKeyConfigured();
       });
       if (typeof maybe === 'function') unsubscribe = maybe;
     } catch {
@@ -185,7 +216,9 @@ export function ChatWindow() {
       void window.deskBuddy.settings
         .get()
         .then((snapshot) => {
-          if (!cancelled && snapshot?.settings) applySettings(snapshot.settings);
+          if (!cancelled && snapshot?.settings) {
+            applySettings(snapshot.settings, snapshot.apiKeyConfigured);
+          }
         })
         .catch(() => {
           // 读取设置失败时沿用默认行为
@@ -225,6 +258,20 @@ export function ChatWindow() {
     }
   };
 
+  const currentAsrProvider = settings?.speech?.asrProvider ?? 'web-speech';
+  const micUnavailableReason =
+    currentAsrProvider === 'deepseek' && !apiKeyConfigured
+      ? '尚未配置 API Key，DeepSeek 语音识别不可用，请先在模型设置中填写'
+      : '当前环境不支持语音输入';
+  const micAvailable =
+    currentAsrProvider === 'deepseek'
+      ? speechAvailability.ui.deepseek?.asr === true &&
+        apiKeyConfigured &&
+        hasAudioCaptureSupport()
+      : currentAsrProvider === 'mock'
+        ? true
+        : speechAvailability.ui.asr;
+
   const handleToggleMic = async () => {
     const controller = speechRef.current;
     if (!controller) {
@@ -236,7 +283,8 @@ export function ChatWindow() {
     try {
       if (listening || controller.listening) {
         // 结束识别并取回最终转写，回填到输入框
-        setPartialTranscript('');
+        const provider = settingsRef.current?.speech?.asrProvider ?? 'web-speech';
+        setPartialTranscript(provider === 'deepseek' ? '正在转写语音…' : '');
         const result = await controller.stopListening();
         updateListening(false);
         setPartialTranscript('');
@@ -246,7 +294,7 @@ export function ChatWindow() {
         return;
       }
       if (!micAvailable) {
-        pushToast('当前环境不支持语音输入', 'error');
+        pushToast(micUnavailableReason, 'error');
         return;
       }
       speechErrorRef.current = null;
@@ -261,7 +309,7 @@ export function ChatWindow() {
           if (settingsRef.current?.speech.asrEnabled === false) {
             pushToast('语音输入已在设置中关闭，可在设置页开启', 'info');
           } else {
-            pushToast('当前环境不支持语音输入', 'error');
+            pushToast(micUnavailableReason, 'error');
           }
         }
       }
@@ -343,10 +391,18 @@ export function ChatWindow() {
   const loading = messagesLoading || (sessionsLoading && activeSessionId === null);
   const hasActiveOption =
     activeSessionId !== null && sessions.some((session) => session.id === activeSessionId);
-  const voiceLabel = listening ? '正在聆听' : streaming ? '正在思考' : '语音待机';
+  const voiceLabel = listening
+    ? currentAsrProvider === 'deepseek'
+      ? '正在录音'
+      : '正在聆听'
+    : streaming
+      ? '正在思考'
+      : '语音待机';
   const voiceTone = listening ? 'listening' : streaming ? 'thinking' : 'idle';
   const partialText = partialTranscript.trim();
   const showPartial = listening || partialText.length > 0;
+  const partialPlaceholder =
+    currentAsrProvider === 'deepseek' ? '录音中，再次点击麦克风结束并转写…' : '请开始说话…';
 
   return (
     <div className="chat-root">
@@ -420,7 +476,7 @@ export function ChatWindow() {
 
       {!micAvailable ? (
         <p className="chat-voice-notice chat-voice-notice--warn" role="status">
-          当前环境不支持语音输入
+          {micUnavailableReason}
         </p>
       ) : settings && settings.speech?.asrEnabled === false ? (
         <p className="chat-voice-notice" role="status">
@@ -432,7 +488,7 @@ export function ChatWindow() {
         <div className="chat-partial" role="status" aria-live="polite">
           <span className="chat-partial__dot" aria-hidden="true" />
           <span className="chat-partial__label">识别中</span>
-          <span className="chat-partial__text">{partialText || '请开始说话…'}</span>
+          <span className="chat-partial__text">{partialText || partialPlaceholder}</span>
         </div>
       ) : null}
 

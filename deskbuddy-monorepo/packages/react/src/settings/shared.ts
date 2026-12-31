@@ -41,8 +41,15 @@ export const IDLE_LOW_FREQUENCY_MAX_MS = 600000;
 
 /** 语音能力可用性（由宿主探测后传入） */
 export interface SpeechAvailability {
+  /** Web Speech 系统语音识别是否可用 */
   asr: boolean;
+  /** Web Speech 系统语音合成是否可用 */
   tts: boolean;
+  /** DeepSeek 云端语音环境是否可用（麦克风/音频播放与主进程桥） */
+  deepseek?: {
+    asr: boolean;
+    tts: boolean;
+  };
 }
 
 /** 插件权限码中文说明 */

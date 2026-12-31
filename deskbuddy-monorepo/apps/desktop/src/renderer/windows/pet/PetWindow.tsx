@@ -9,7 +9,7 @@ import {
   petBus,
 } from '@deskbuddy/phaser';
 import type { PetGameHandle, PerformanceRuntimeOptions } from '@deskbuddy/phaser';
-import { SpeechController, WebSpeechTtsProvider } from '@deskbuddy/speech';
+import { SpeechController } from '@deskbuddy/speech';
 import type {
   AgentStreamEvent,
   AppSettingsWithoutSecrets,
@@ -20,6 +20,7 @@ import type {
   PerformanceConfigPayload,
   PetPerformancePayload,
   PhaseSignal,
+  SettingsSnapshot,
 } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
 import { messageFromError } from '../../lib/errors';
@@ -31,7 +32,7 @@ import {
   isValidAtlasPayload,
   scriptHoldMs,
 } from '../../lib/performance';
-import { readSpeechAvailability, speechSettingsFrom } from '../../lib/speech';
+import { SettingsAwareTtsProvider, readSpeechAvailability, speechSettingsFrom } from '../../lib/speech';
 import { useBubbleStore } from '../../stores/bubbleStore';
 import type { BubbleInput } from '../../stores/bubbleStore';
 import { selectActiveConfirm, useConfirmStore } from '../../stores/confirmStore';
@@ -49,10 +50,10 @@ async function readPerformanceConfigSafe(): Promise<PerformanceConfigPayload | n
   }
 }
 
-async function readSettingsSafe(): Promise<AppSettingsWithoutSecrets | null> {
+async function readSettingsSnapshotSafe(): Promise<SettingsSnapshot | null> {
   try {
     const snapshot = await window.deskBuddy?.settings?.get?.();
-    return snapshot?.settings ?? null;
+    return snapshot ?? null;
   } catch {
     return null;
   }
@@ -129,7 +130,8 @@ export function PetWindow() {
 
   const [settings, setSettings] = useState<AppSettingsWithoutSecrets | null>(null);
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
-  const [micAvailable] = useState<boolean>(() => readSpeechAvailability().ui.asr);
+  const [speechAvailability] = useState(() => readSpeechAvailability().ui);
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
 
@@ -141,6 +143,7 @@ export function PetWindow() {
   const speechRef = useRef<SpeechController | null>(null);
   const gameRef = useRef<PetGameHandle | null>(null);
   const settingsRef = useRef<AppSettingsWithoutSecrets | null>(null);
+  const apiKeyConfiguredRef = useRef(false);
   const lastSavedBondKeyRef = useRef<string>('');
 
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
@@ -374,26 +377,33 @@ export function PetWindow() {
       let currentAtlasSignature = 'placeholder';
       let atlasReloadSeq = 0;
 
-      const [perfResult, settingsResult, bondResult, atlasResult] = await Promise.all([
+      const [perfResult, snapshotResult, bondResult, atlasResult] = await Promise.all([
         readPerformanceConfigSafe(),
-        readSettingsSafe(),
+        readSettingsSnapshotSafe(),
         readBondSafe(),
         readAtlasAssetsSafe(),
       ]);
       if (disposed) return;
       logAtlasDiagnostics(atlasResult);
 
-      if (settingsResult) {
-        settingsRef.current = settingsResult;
-        setSettings(settingsResult);
+      if (snapshotResult?.settings) {
+        settingsRef.current = snapshotResult.settings;
+        setSettings(snapshotResult.settings);
+      }
+      if (snapshotResult) {
+        const keyConfigured = snapshotResult.apiKeyConfigured === true;
+        apiKeyConfiguredRef.current = keyConfigured;
+        setApiKeyConfigured(keyConfigured);
       }
 
       const initialBond = bondResult ?? createInitialBond(Date.now());
       lastSavedBondKeyRef.current = bondStateKey(initialBond);
 
-      // 语音播报控制器：设置通过 ref 实时读取
+      // 语音播报控制器：设置通过 ref 实时读取，按 ttsProvider 路由 Web Speech / DeepSeek
       const speech = new SpeechController({
-        tts: new WebSpeechTtsProvider(),
+        tts: new SettingsAwareTtsProvider({
+          getSettings: () => settingsRef.current?.speech,
+        }),
         getSettings: () => speechSettingsFrom(settingsRef.current?.speech),
         onStateChange: (speaking) => {
           if (disposed) return;
@@ -669,7 +679,23 @@ export function PetWindow() {
         const previous = settingsRef.current;
         settingsRef.current = next;
         setSettings(next);
-        if (next.speech?.ttsEnabled === false) {
+        // 设置广播不含 apiKeyConfigured：重新读取快照以更新云端语音可用性
+        try {
+          void window.deskBuddy.settings
+            .get()
+            .then((snapshot) => {
+              if (disposed || typeof snapshot?.apiKeyConfigured !== 'boolean') return;
+              apiKeyConfiguredRef.current = snapshot.apiKeyConfigured;
+              setApiKeyConfigured(snapshot.apiKeyConfigured);
+            })
+            .catch(() => undefined);
+        } catch {
+          // 忽略
+        }
+        const previousSpeech = previous?.speech;
+        const nextSpeech = next.speech;
+        const ttsProviderChanged = previousSpeech?.ttsProvider !== nextSpeech?.ttsProvider;
+        if (nextSpeech?.ttsEnabled === false || ttsProviderChanged) {
           try {
             speechRef.current?.stopSpeaking();
           } catch {
@@ -794,6 +820,14 @@ export function PetWindow() {
       applyPassthrough(false, true);
     };
   }, [applyPassthrough, pushBubble]);
+
+  const currentAsrProvider = settings?.speech?.asrProvider ?? 'web-speech';
+  const micAvailable =
+    currentAsrProvider === 'deepseek'
+      ? speechAvailability.deepseek?.asr === true && apiKeyConfigured
+      : currentAsrProvider === 'mock'
+        ? true
+        : speechAvailability.asr;
 
   const petDisplay = settings?.pet ?? DEFAULT_PET_DISPLAY;
   const displayScale = clampNumber(petDisplay.scale, 1, 0.5, 2);
