@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_PET_DISPLAY, createInitialBond } from '@deskbuddy/core';
+import {
+  DEFAULT_PET_DISPLAY,
+  bubbleDurationForText,
+  createInitialBond,
+  pickAmbientPerformance,
+  pickClickResponse,
+  stripTextForSpeech,
+  timeOfDayFor,
+} from '@deskbuddy/core';
 import { BubbleLayer, PetToolbar } from '@deskbuddy/react';
 import {
   DEFAULT_PET_HEIGHT,
@@ -18,6 +26,7 @@ import type {
   BubbleKind,
   BubbleMessage,
   PerformanceConfigPayload,
+  PetPerformPayload,
   PetPerformancePayload,
   PhaseSignal,
   SettingsSnapshot,
@@ -37,9 +46,30 @@ import { useBubbleStore } from '../../stores/bubbleStore';
 import type { BubbleInput } from '../../stores/bubbleStore';
 import { selectActiveConfirm, useConfirmStore } from '../../stores/confirmStore';
 
-const CLICK_LINES: readonly string[] = ['我在呢～', '怎么啦？', '嗯嗯？', '陪你一起～'];
 const CLICK_BUBBLE_THROTTLE_MS = 900;
 const FALLBACK_BUBBLE_MS = 4000;
+/** 气泡展示时长上限（长回复保留阅读时间） */
+const MAX_LINE_BUBBLE_MS = 16000;
+/** 聊天回复后抑制成功阶段通用台词的时间窗口，避免与回复气泡/语音重复 */
+const REPLY_LINE_SUPPRESS_MS = 2600;
+/** 待机主动演出：首次延迟与后续间隔（毫秒） */
+const AMBIENT_FIRST_MIN_MS = 22000;
+const AMBIENT_FIRST_MAX_MS = 40000;
+const AMBIENT_MIN_MS = 45000;
+const AMBIENT_MAX_MS = 90000;
+/** 长时间无操作后放慢主动演出，避免打扰 */
+const AMBIENT_LONG_IDLE_MS = 180000;
+const AMBIENT_LONG_IDLE_MIN_MS = 110000;
+const AMBIENT_LONG_IDLE_MAX_MS = 160000;
+/** 用户刚交互/刚收到回复后，至少安静这么久才主动搭话 */
+const AMBIENT_IDLE_GAP_MS = 18000;
+/** 因忙碌/聊天窗打开/刚交互而跳过时的重试间隔 */
+const AMBIENT_RETRY_MIN_MS = 15000;
+const AMBIENT_RETRY_MAX_MS = 25000;
+const AMBIENT_RECENT_LIMIT = 8;
+const CLICK_RECENT_LIMIT = 6;
+/** perform 事件与紧随其后的 phase 携带同一动作时，避免重复播放的时间窗口 */
+const PERFORM_DEDUPE_MS = 900;
 
 async function readPerformanceConfigSafe(): Promise<PerformanceConfigPayload | null> {
   try {
@@ -145,6 +175,7 @@ function saveToolbarCollapsed(collapsed: boolean): void {
 export function PetWindow() {
   const bubbles = useBubbleStore((state) => state.bubbles);
   const pushBubble = useBubbleStore((state) => state.push);
+  const updateBubble = useBubbleStore((state) => state.update);
   const removeBubble = useBubbleStore((state) => state.remove);
   const activeConfirm = useConfirmStore(selectActiveConfirm);
 
@@ -153,6 +184,11 @@ export function PetWindow() {
   const [speechAvailability] = useState(() => readSpeechAvailability().ui);
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+  }, [chatOpen]);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(readToolbarCollapsed);
   const [initError, setInitError] = useState<string | null>(null);
 
@@ -174,7 +210,6 @@ export function PetWindow() {
   const confirmOpenRef = useRef(false);
   const initErrorRef = useRef(false);
   const welcomeShownRef = useRef(false);
-  const clickIndexRef = useRef(0);
   const lastClickAtRef = useRef(0);
 
   const applyPassthrough = useCallback((ignore: boolean, force = false) => {
@@ -365,11 +400,30 @@ export function PetWindow() {
     const unsubscribers: Array<() => void> = [];
     let tickTimer: ReturnType<typeof setInterval> | null = null;
     let scriptTimer: ReturnType<typeof setTimeout> | null = null;
+    let ambientTimer: ReturnType<typeof setTimeout> | null = null;
+
+    // 聊天流式回复气泡与互动状态
+    let busy = false;
+    let replyBubbleId: string | null = null;
+    let replyText = '';
+    let suppressScriptLineUntil = 0;
+    let lastUserActivityAt = Date.now();
+    let performAt = 0;
+    let ambientStarted = false;
+    const recentAmbientIds: string[] = [];
+    const recentClickIds: string[] = [];
 
     const clearScriptTimer = () => {
       if (scriptTimer !== null) {
         clearTimeout(scriptTimer);
         scriptTimer = null;
+      }
+    };
+
+    const clearAmbientTimer = () => {
+      if (ambientTimer !== null) {
+        clearTimeout(ambientTimer);
+        ambientTimer = null;
       }
     };
 
@@ -400,6 +454,149 @@ export function PetWindow() {
       return typeof value === 'number' && Number.isFinite(value) && value > 0
         ? value
         : FALLBACK_BUBBLE_MS;
+    };
+
+    /** 按文本长度估算台词/回复气泡的展示时长 */
+    const durationForText = (text: string): number => {
+      const base = bubbleDurationMs();
+      return bubbleDurationForText(text, {
+        baseMs: base + 600,
+        perCharMs: 70,
+        minMs: Math.max(2800, base),
+        maxMs: MAX_LINE_BUBBLE_MS,
+      });
+    };
+
+    const isTtsEnabled = (): boolean => settingsRef.current?.speech?.ttsEnabled === true;
+
+    /** 台词/回复朗读：统一检查总开关与语音控制器，异常静默降级 */
+    const speakSafely = (text: string, cleanForSpeech: boolean): void => {
+      if (disposed || !isTtsEnabled()) return;
+      const speech = speechRef.current;
+      if (!speech) return;
+      const content = cleanForSpeech ? stripTextForSpeech(text, { maxChars: 500 }) : text.trim();
+      if (content.length === 0) return;
+      try {
+        void speech.speak(content).catch(() => undefined);
+      } catch {
+        // 忽略播报异常
+      }
+    };
+
+    /** 角色平时的台词与短句播报 */
+    const speakLine = (text: string): void => {
+      speakSafely(text, false);
+    };
+
+    /** 聊天回复播报：遵守「朗读聊天回复」开关，并清洗 Markdown/代码块 */
+    const speakReply = (text: string): void => {
+      if (settingsRef.current?.speech?.speakChatReplies === false) return;
+      speakSafely(text, true);
+    };
+
+    /** 直接驱动表现层播放一次动作/特效（不经过导演编排） */
+    const performDirect = (payload: PetPerformPayload): void => {
+      if (disposed) return;
+      try {
+        petBus.emit('pet:perform', payload);
+      } catch {
+        // 忽略表现层事件异常
+      }
+    };
+
+    const resetReplyState = (finalizeText?: string): void => {
+      const id = replyBubbleId;
+      if (id) {
+        const text = (finalizeText ?? replyText).trim();
+        if (text.length > 0) {
+          try {
+            updateBubble(id, {
+              text,
+              streaming: false,
+              durationMs: durationForText(text),
+            });
+          } catch {
+            // 忽略气泡更新异常
+          }
+        } else {
+          try {
+            removeBubble(id);
+          } catch {
+            // 忽略气泡移除异常
+          }
+        }
+      }
+      replyBubbleId = null;
+      replyText = '';
+    };
+
+    const randomBetween = (min: number, max: number): number =>
+      min + Math.random() * Math.max(0, max - min);
+
+    const ambientEnabled = (): boolean =>
+      settingsRef.current?.speech?.idleChatterEnabled !== false;
+
+    const nextAmbientDelay = (): number => {
+      const idleFor = Date.now() - lastUserActivityAt;
+      if (idleFor >= AMBIENT_LONG_IDLE_MS) {
+        return randomBetween(AMBIENT_LONG_IDLE_MIN_MS, AMBIENT_LONG_IDLE_MAX_MS);
+      }
+      if (!ambientStarted) {
+        return randomBetween(AMBIENT_FIRST_MIN_MS, AMBIENT_FIRST_MAX_MS);
+      }
+      return randomBetween(AMBIENT_MIN_MS, AMBIENT_MAX_MS);
+    };
+
+    const scheduleAmbient = (delayOverride?: number): void => {
+      clearAmbientTimer();
+      if (disposed || !ambientEnabled()) return;
+      const delay = typeof delayOverride === 'number' ? delayOverride : nextAmbientDelay();
+      ambientTimer = setTimeout(() => {
+        ambientTimer = null;
+        runAmbient();
+      }, Math.max(2000, delay));
+    };
+
+    const runAmbient = (): void => {
+      if (disposed) return;
+      if (!ambientEnabled()) return;
+      const now = Date.now();
+      const current = runtimeRef.current;
+      const canPlay =
+        confirmOpenRef.current !== true &&
+        !busy &&
+        replyBubbleId === null &&
+        chatOpenRef.current !== true &&
+        current !== undefined &&
+        current !== null &&
+        !current.isBusy &&
+        now - lastUserActivityAt >= AMBIENT_IDLE_GAP_MS;
+      if (!canPlay) {
+        scheduleAmbient(randomBetween(AMBIENT_RETRY_MIN_MS, AMBIENT_RETRY_MAX_MS));
+        return;
+      }
+      const item = pickAmbientPerformance({
+        bondLevel: current.bond.level,
+        mood: current.mood.label,
+        timeOfDay: timeOfDayFor(now),
+        recentIds: recentAmbientIds,
+      });
+      if (item) {
+        recentAmbientIds.push(item.id);
+        if (recentAmbientIds.length > AMBIENT_RECENT_LIMIT) recentAmbientIds.shift();
+        ambientStarted = true;
+        emitBubble(item.text, 'line', durationForText(item.text));
+        speakLine(item.text);
+        const payload: PetPerformPayload = {
+          action: item.action,
+          emotion: item.emotion,
+          intensity: 0.75,
+          source: 'ambient',
+        };
+        if (item.effect !== undefined) payload.effect = item.effect;
+        performDirect(payload);
+      }
+      scheduleAmbient();
     };
 
     const setup = async () => {
@@ -573,29 +770,25 @@ export function PetWindow() {
         clearScriptTimer();
         if (script.event === 'idle') return;
 
-        const lineText = typeof script.lineText === 'string' ? script.lineText.trim() : '';
+        const now = Date.now();
+        // 聊天回复/直接表演刚播过台词时，抑制成功、说话阶段的通用台词，避免重复
+        const suppressed =
+          now < suppressScriptLineUntil &&
+          (script.event === 'success' || script.event === 'speaking');
+        const lineText =
+          suppressed || typeof script.lineText !== 'string' ? '' : script.lineText.trim();
         if (lineText.length > 0) {
           const kind: BubbleKind =
             script.event === 'waiting' ? 'confirm' : script.event === 'error' ? 'error' : 'line';
           const input: BubbleInput = {
             text: lineText,
             kind,
-            durationMs: bubbleDurationMs(),
+            durationMs: durationForText(lineText),
           };
           if (script.event !== undefined) input.event = script.event;
           pushBubble(input);
 
-          if (
-            payload.speak !== false &&
-            settingsRef.current?.speech.ttsEnabled === true &&
-            speechRef.current
-          ) {
-            try {
-              void speechRef.current.speak(lineText).catch(() => undefined);
-            } catch {
-              // 忽略播报异常
-            }
-          }
+          if (payload.speak !== false) speakLine(lineText);
         }
 
         const delay = scriptHoldMs(script);
@@ -615,6 +808,7 @@ export function PetWindow() {
 
       const handleClicked = () => {
         if (disposed) return;
+        lastUserActivityAt = Date.now();
         try {
           runtimeRef.current?.recordPositiveInteraction();
         } catch {
@@ -623,9 +817,26 @@ export function PetWindow() {
         const now = Date.now();
         if (now - lastClickAtRef.current < CLICK_BUBBLE_THROTTLE_MS) return;
         lastClickAtRef.current = now;
-        const line = CLICK_LINES[clickIndexRef.current % CLICK_LINES.length] ?? '我在呢～';
-        clickIndexRef.current += 1;
-        emitBubble(line, 'line', bubbleDurationMs());
+        const current = runtimeRef.current;
+        const response = pickClickResponse({
+          bondLevel: current?.bond.level ?? 'stranger',
+          recentIds: recentClickIds,
+        });
+        if (!response) return;
+        recentClickIds.push(response.id);
+        if (recentClickIds.length > CLICK_RECENT_LIMIT) recentClickIds.shift();
+        emitBubble(response.text, 'line', durationForText(response.text));
+        speakLine(response.text);
+        if (response.action !== undefined) {
+          const payload: PetPerformPayload = {
+            action: response.action,
+            intensity: 0.7,
+            source: 'user',
+          };
+          if (response.emotion !== undefined) payload.emotion = response.emotion;
+          if (response.effect !== undefined) payload.effect = response.effect;
+          performDirect(payload);
+        }
       };
 
       const handleRuntimeBubble = (message: BubbleMessage) => {
@@ -655,6 +866,33 @@ export function PetWindow() {
       const handleAgentEvent = (event: AgentStreamEvent) => {
         if (disposed || !event || typeof event !== 'object') return;
         const current = runtimeRef.current;
+        const now = Date.now();
+        if (event.type === 'start') {
+          busy = true;
+          lastUserActivityAt = now;
+          // 清理上一轮可能残留的流式气泡
+          resetReplyState();
+          return;
+        }
+        if (event.type === 'perform') {
+          lastUserActivityAt = now;
+          suppressScriptLineUntil = now + PERFORM_DEDUPE_MS;
+          performAt = now;
+          const payload: PetPerformPayload = {
+            action: event.action,
+            source: 'agent',
+          };
+          if (event.emotion !== undefined) payload.emotion = event.emotion;
+          if (event.effect !== undefined) payload.effect = event.effect;
+          if (event.intensity !== undefined) payload.intensity = event.intensity;
+          performDirect(payload);
+          try {
+            current?.recordPositiveInteraction();
+          } catch {
+            // 忽略互动累计异常
+          }
+          return;
+        }
         if (event.type === 'phase') {
           if (!current) return;
           const signal: PhaseSignal = { state: event.state };
@@ -664,15 +902,89 @@ export function PetWindow() {
           if (event.intensity !== undefined) signal.intensity = event.intensity;
           if (event.vars !== undefined) signal.vars = event.vars;
           if (event.force !== undefined) signal.force = event.force;
+          const hasAction = event.action !== undefined;
           try {
             current.applyPhase(signal, {
               source: 'agent',
-              speak: true,
+              speak: !hasAction,
               longRunning: event.state === 'thinking' || event.state === 'searching',
             });
           } catch {
             // 忽略 applyPhase 异常
           }
+          if (hasAction) {
+            // 阶段携带明确动作：由表现层直接播放动作/情绪，台词交给阶段气泡控制
+            suppressScriptLineUntil = now + PERFORM_DEDUPE_MS;
+            if (now - performAt >= PERFORM_DEDUPE_MS) {
+              performAt = now;
+              const payload: PetPerformPayload = {
+                action: event.action as NonNullable<typeof event.action>,
+                source: 'agent',
+              };
+              if (event.emotion !== undefined) payload.emotion = event.emotion;
+              if (event.intensity !== undefined) payload.intensity = event.intensity;
+              performDirect(payload);
+            }
+          }
+          return;
+        }
+        if (event.type === 'chunk') {
+          if (typeof event.delta !== 'string' || event.delta.length === 0) return;
+          lastUserActivityAt = now;
+          replyText += event.delta;
+          if (replyBubbleId === null) {
+            if (replyText.trim().length === 0) return;
+            const id = pushBubble({ text: replyText, kind: 'line', streaming: true });
+            if (id) replyBubbleId = id;
+          } else {
+            try {
+              updateBubble(replyBubbleId, { text: replyText });
+            } catch {
+              // 忽略气泡更新异常
+            }
+          }
+          return;
+        }
+        if (event.type === 'tool_call') {
+          // 工具调用前若已有正在流式输出的文字，先固化为普通气泡
+          if (replyBubbleId && replyText.trim().length > 0) {
+            resetReplyState();
+          } else if (replyBubbleId) {
+            resetReplyState('');
+          }
+          return;
+        }
+        if (event.type === 'done') {
+          busy = false;
+          lastUserActivityAt = now;
+          const content =
+            typeof event.message?.content === 'string' && event.message.content.trim().length > 0
+              ? event.message.content.trim()
+              : '…';
+          const duration = durationForText(content);
+          if (replyBubbleId) {
+            try {
+              updateBubble(replyBubbleId, {
+                text: content,
+                streaming: false,
+                durationMs: duration,
+              });
+            } catch {
+              // 忽略气泡更新异常
+            }
+            replyBubbleId = null;
+            replyText = '';
+          } else {
+            emitBubble(content, 'line', duration);
+          }
+          suppressScriptLineUntil = now + REPLY_LINE_SUPPRESS_MS;
+          speakReply(content);
+          return;
+        }
+        if (event.type === 'cancelled') {
+          busy = false;
+          lastUserActivityAt = now;
+          resetReplyState();
           return;
         }
         if (event.type === 'tool_result') {
@@ -683,7 +995,7 @@ export function PetWindow() {
               typeof result.message === 'string' && result.message.trim().length > 0
                 ? result.message.trim()
                 : `工具 ${toolName} 已完成`;
-            emitBubble(message, 'line', bubbleDurationMs());
+            emitBubble(message, 'line', durationForText(message));
           } else {
             const code = result?.error?.code ?? 'PLUGIN_FAILED';
             const message =
@@ -697,6 +1009,9 @@ export function PetWindow() {
           return;
         }
         if (event.type === 'error') {
+          busy = false;
+          lastUserActivityAt = now;
+          resetReplyState();
           const code = event.error?.code ?? 'INTERNAL_ERROR';
           const message = event.error?.message || '发生未知错误';
           emitBubble(`出错了（${code}）：${message}`, 'error', bubbleDurationMs());
@@ -730,6 +1045,11 @@ export function PetWindow() {
           } catch {
             // 忽略停止播报异常
           }
+        }
+        if (nextSpeech?.idleChatterEnabled === false) {
+          clearAmbientTimer();
+        } else if (previousSpeech?.idleChatterEnabled === false || ambientTimer === null) {
+          scheduleAmbient();
         }
         const previousPerformance = previous?.performance ?? {};
         const nextPerformance = next.performance ?? {};
@@ -795,8 +1115,20 @@ export function PetWindow() {
         greeting.trim().length > 0
       ) {
         welcomeShownRef.current = true;
-        emitBubble(greeting.trim(), 'line', bubbleDurationMs());
+        const text = greeting.trim();
+        emitBubble(text, 'line', durationForText(text));
+        speakLine(text);
+        performDirect({
+          action: 'wave',
+          emotion: 'happy',
+          effect: 'sparkle',
+          intensity: 0.8,
+          source: 'system',
+        });
       }
+
+      // 启动待机主动演出调度（设置可随时开关）
+      scheduleAmbient();
     };
 
     void setup().catch((error) => {
@@ -813,6 +1145,7 @@ export function PetWindow() {
     return () => {
       disposed = true;
       clearScriptTimer();
+      clearAmbientTimer();
       if (tickTimer !== null) {
         clearInterval(tickTimer);
         tickTimer = null;
@@ -848,7 +1181,7 @@ export function PetWindow() {
       lastPointerRef.current = null;
       applyPassthrough(false, true);
     };
-  }, [applyPassthrough, pushBubble]);
+  }, [applyPassthrough, pushBubble, updateBubble, removeBubble]);
 
   const currentAsrProvider = settings?.speech?.asrProvider ?? 'web-speech';
   const micAvailable =
