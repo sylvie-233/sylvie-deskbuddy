@@ -111,18 +111,21 @@ export function buildCharacterMeshIndices(indices: readonly number[]): number[] 
   return result;
 }
 
-/** 模型混合模式 → Phaser BlendModes 数值（NORMAL=1, ADD=2, MULTIPLY=3, SCREEN=4） */
+/**
+ * 模型混合模式 → Phaser 4 BlendModes 数值：
+ * NORMAL=0、ADD=1、MULTIPLY=2、SCREEN=3（与 Phaser.Renderer.BlendModes 对齐）。
+ */
 export function toPhaserBlendMode(mode: CharacterArtMesh['blendMode']): number {
   switch (mode) {
     case 'add':
-      return 2;
+      return 1;
     case 'multiply':
-      return 3;
+      return 2;
     case 'screen':
-      return 4;
+      return 3;
     case 'normal':
     default:
-      return 1;
+      return 0;
   }
 }
 
@@ -135,6 +138,17 @@ export function createCharacterTextureKey(
 ): string {
   const safe = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `${safe(prefix)}:${instanceId}:${safe(modelId)}:${safe(imageName)}`;
+}
+
+/** Phaser 4 渲染器类型常量：WEBGL = 2（Mesh2D 仅 WebGL 渲染器可用，Canvas 下为 NOOP） */
+const PHASER_WEBGL_RENDERER_TYPE = 2;
+
+/** Mesh2D 仅 WebGL 可用；Canvas 渲染器下直接抛错以便 PetScene 回退图集/占位角色 */
+function assertWebGLScene(scene: Phaser.Scene): void {
+  const renderer = (scene as { sys?: { renderer?: { type?: number } } }).sys?.renderer;
+  if (renderer && typeof renderer.type === 'number' && renderer.type !== PHASER_WEBGL_RENDERER_TYPE) {
+    throw new Error('角色模型 Mesh2D 需要 WebGL 渲染器');
+  }
 }
 
 /** 默认图片加载器：用 HTMLImageElement 解码 data URL（要求浏览器环境） */
@@ -188,7 +202,10 @@ export interface CharacterModelRuntimeOptions {
   imageLoader?: CharacterImageLoader;
   /** 纹理键前缀，缺省 'character-model' */
   texturePrefix?: string;
-  /** 是否翻转 V 坐标，缺省 false（与 Phaser 画布纹理 UV 约定一致） */
+  /**
+   * 是否翻转 V 坐标，缺省 true：模型 uv 约定左上 (0,0)、v 向下，
+   * 而 Phaser 纹理默认 flipY=true（上传后 v=0 对应图片底部），需由 Mesh2D 写回 1-v。
+   */
   flipV?: boolean;
   /** 全局透明度（0..1），与模型 mesh.opacity 相乘；角色整体透明度仍由外壳样式控制 */
   alpha?: number;
@@ -238,6 +255,7 @@ export class CharacterModelRuntime {
    */
   static async create(options: CharacterModelRuntimeOptions): Promise<CharacterModelRuntime> {
     const { scene, document } = options;
+    assertWebGLScene(scene);
     const state = new CharacterParameterState(document, {
       ...(options.random ? { random: options.random } : {}),
     });
@@ -301,7 +319,7 @@ export class CharacterModelRuntime {
           textureKey,
           vertices,
           indices,
-          options.flipV === true,
+          options.flipV !== false,
         );
         gameObject.renderAsTriangles = true;
         gameObject.setDepth(mesh.zIndex);

@@ -440,6 +440,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
 
     // 模型包加载中：暂存最近一次动作请求，首帧就绪后播放（期间不回退到占位动作）
     if (this.characterModelOptions && !this.modelFailed && !this.modelRuntime) {
+      this.markActivity();
       this.pendingAction = { actionName, opts };
       if (requestedEmotion) this.applyEmotion(requestedEmotion);
       return;
@@ -537,10 +538,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
 
   resetToIdle(): void {
     if (this.sceneDestroyed) return;
-    if (!this.created) {
-      this.pendingAction = null;
-      return;
-    }
+    // 加载中/待创建时同样清除已排队的动作，避免模型就绪后补播已取消的动作
+    this.pendingAction = null;
+    if (!this.created) return;
     this.markActivity();
     this.cancelAction();
     this.stopSpeakingAnimation();
@@ -700,13 +700,24 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     } catch (error) {
       if (this.sceneDestroyed || token !== this.modelSetupToken) return;
       this.modelFailed = true;
+      // 若异常发生在模型运行时已赋值之后，先销毁并恢复占位层，避免留下半初始化的混合状态
+      if (this.modelRuntime) {
+        try {
+          this.modelRuntime.destroy();
+        } catch {
+          // 忽略销毁异常
+        }
+        this.modelRuntime = null;
+      }
       const detail = error instanceof Error ? error.message : String(error);
       console.warn('[deskbuddy] 角色模型运行时初始化失败，回退图集/程序化占位角色：', detail);
       this.character?.setEmotion(this.currentEmotion);
+      this.showProceduralCharacter();
       const pending = this.pendingAction;
       this.pendingAction = null;
       if (pending) {
         this.playAction(pending.actionName, pending.opts);
+        if (this.currentSpeaking) this.startSpeakingLoop();
       } else {
         if (this.currentSpeaking) this.startSpeakingLoop();
         this.startIdleLoop();

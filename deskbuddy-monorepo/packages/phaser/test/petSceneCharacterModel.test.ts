@@ -565,6 +565,46 @@ describe('PetScene 角色模型接入', () => {
     scene.destroyScene();
   });
 
+  it('模型加载中 resetToIdle 会清除已排队动作，就绪后不补播', async () => {
+    let resolveImage!: (value: HTMLCanvasElement) => void;
+    const imagePromise = new Promise<HTMLCanvasElement>((resolve) => {
+      resolveImage = resolve;
+    });
+    const { scene, internal } = createScene({ imageLoader: () => imagePromise });
+    scene.playAction('wave');
+    scene.resetToIdle();
+    resolveImage({ width: 16, height: 16 } as unknown as HTMLCanvasElement);
+    await flushAsync();
+
+    expect(internal.modelRuntime).not.toBeNull();
+    expect(scene.currentAction).toBeNull();
+    expect(scene.isActionActive).toBe(false);
+    expect(internal.idleActive).toBe(true);
+    scene.destroyScene();
+  });
+
+  it('模型加载失败回退时仍补播待处理动作并恢复说话口型', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let rejectImage!: (error: Error) => void;
+    const imagePromise = new Promise<HTMLCanvasElement>((_resolve, reject) => {
+      rejectImage = reject;
+    });
+    const { scene, internal } = createScene({ imageLoader: () => imagePromise });
+    scene.playAction('wave', { durationMs: 500 });
+    scene.setSpeaking(true);
+    rejectImage(new Error('decode failed'));
+    await flushAsync();
+
+    expect(internal.modelFailed).toBe(true);
+    expect(internal.modelRuntime).toBeNull();
+    expect(internal.character?.visible).toBe(true);
+    expect(scene.currentAction).toBe('wave');
+    expect(scene.isActionActive).toBe(true);
+    expect(internal.character?.speaking).toBe(true);
+    scene.destroyScene();
+    warn.mockRestore();
+  });
+
   it('模型运行时创建失败时回退程序化占位角色，动作仍可播放', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failingLoader = async (): Promise<HTMLCanvasElement> => {

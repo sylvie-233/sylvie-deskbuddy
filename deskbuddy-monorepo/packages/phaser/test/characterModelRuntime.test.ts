@@ -40,7 +40,7 @@ function createFakeMesh(key: string, vertices: number[], indices: number[]): Fak
     renderAsTriangles: false,
     depth: 0,
     alpha: 1,
-    blendMode: 1,
+    blendMode: 0,
     destroyed: false,
     setDepth(depth: number) {
       mesh.depth = depth;
@@ -61,10 +61,13 @@ function createFakeMesh(key: string, vertices: number[], indices: number[]): Fak
   return mesh;
 }
 
-function createFakeScene(flipV = false) {
+function createFakeScene(options: { rendererType?: number } = {}) {
   const textures = new Map<string, unknown>();
   const meshes: FakeMesh[] = [];
   const scene = {
+    ...(options.rendererType !== undefined
+      ? { sys: { renderer: { type: options.rendererType } } }
+      : {}),
     textures: {
       exists(key: string): boolean {
         return textures.has(key);
@@ -85,6 +88,7 @@ function createFakeScene(flipV = false) {
         key: string,
         vertices: number[],
         indices: number[],
+        flipV = false,
       ): FakeMesh {
         const mesh = createFakeMesh(key, vertices, indices);
         mesh.flipV = flipV;
@@ -254,12 +258,12 @@ describe('CharacterModelRuntime 纯几何工具', () => {
     expect(vertices.slice(8, 16)).toEqual([160, 157, 1, 1, 140, 157, 0, 1]);
   });
 
-  it('索引展开为 [a,b,c,0] 且混合模式映射到 Phaser 数值', () => {
+  it('索引展开为 [a,b,c,0] 且混合模式映射到 Phaser BlendModes 数值', () => {
     expect(buildCharacterMeshIndices([0, 1, 2, 0, 2, 3])).toEqual([0, 1, 2, 0, 0, 2, 3, 0]);
-    expect(toPhaserBlendMode('normal')).toBe(1);
-    expect(toPhaserBlendMode('add')).toBe(2);
-    expect(toPhaserBlendMode('multiply')).toBe(3);
-    expect(toPhaserBlendMode('screen')).toBe(4);
+    expect(toPhaserBlendMode('normal')).toBe(0);
+    expect(toPhaserBlendMode('add')).toBe(1);
+    expect(toPhaserBlendMode('multiply')).toBe(2);
+    expect(toPhaserBlendMode('screen')).toBe(3);
     expect(createCharacterTextureKey(3, 'my model', 'face-01')).toBe(
       'character-model:3:my_model:face-01',
     );
@@ -283,15 +287,56 @@ describe('CharacterModelRuntime', () => {
     const [back, body] = fake.meshes;
     expect(back?.depth).toBe(1);
     expect(back?.alpha).toBe(1);
-    expect(back?.blendMode).toBe(1);
+    expect(back?.blendMode).toBe(0);
     expect(body?.depth).toBe(5);
     expect(body?.alpha).toBeCloseTo(0.8);
-    expect(body?.blendMode).toBe(2);
+    expect(body?.blendMode).toBe(1);
     expect(body?.renderAsTriangles).toBe(true);
+    // 默认启用 flipV 以对齐模型左上角 UV 约定（Phaser 纹理默认 flipY=true）
+    expect(back?.flipV).toBe(true);
+    expect(body?.flipV).toBe(true);
     // body 顶点 0 模型坐标 (-10, 0) → 画布 (140, 177)
     expect(body?.vertices.slice(0, 4)).toEqual([140, 177, 0, 0]);
     expect(runtime.meshCount).toBe(2);
     expect(runtime.textureKeysCopy).toHaveLength(1);
+    runtime.destroy();
+  });
+
+  it('Canvas 渲染器下直接拒绝创建（Mesh2D 仅 WebGL 可用），WebGL 渲染器正常创建', async () => {
+    const imageLoader = fakeImageLoader();
+    const canvasScene = createFakeScene({ rendererType: 1 });
+    await expect(
+      CharacterModelRuntime.create({
+        scene: canvasScene.scene,
+        document: createDocument(),
+        images: { face: 'data:image/png;base64,AAAA' },
+        imageLoader,
+      }),
+    ).rejects.toThrow('WebGL');
+    expect(imageLoader).not.toHaveBeenCalled();
+    expect(canvasScene.meshes).toHaveLength(0);
+
+    const webglScene = createFakeScene({ rendererType: 2 });
+    const runtime = await CharacterModelRuntime.create({
+      scene: webglScene.scene,
+      document: createDocument(),
+      images: { face: 'data:image/png;base64,AAAA' },
+      imageLoader,
+    });
+    expect(runtime.meshCount).toBe(2);
+    runtime.destroy();
+  });
+
+  it('显式 flipV=false 时关闭 UV 垂直翻转', async () => {
+    const fake = createFakeScene();
+    const runtime = await CharacterModelRuntime.create({
+      scene: fake.scene,
+      document: createDocument(),
+      images: { face: 'data:image/png;base64,AAAA' },
+      imageLoader: fakeImageLoader(),
+      flipV: false,
+    });
+    expect(fake.meshes.every((mesh) => mesh.flipV === false)).toBe(true);
     runtime.destroy();
   });
 

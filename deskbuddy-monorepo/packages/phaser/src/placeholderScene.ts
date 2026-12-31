@@ -868,7 +868,8 @@ export class PlaceholderEffectLayer {
 
   constructor(scene: Phaser.Scene, originX: number, originY: number) {
     this.scene = scene;
-    this.layer = scene.add.container(originX, originY).setDepth(20);
+    // 特效层固定在模型网格之上（模型 zIndex 合法上界为 1000，命中区 depth 100）
+    this.layer = scene.add.container(originX, originY).setDepth(2000);
     this.rng = new EffectRandom(0x51f15e);
   }
 
