@@ -191,6 +191,17 @@ export const PET_ACTIONS: readonly PetAction[] = [
   'sleep',
   'stretch',
   'bow',
+  'sing',
+  'clap',
+  'think',
+  'shy',
+  'angry',
+  'cry',
+  'eat',
+  'salute',
+  'sneeze',
+  'pose',
+  'backflip',
 ];
 
 export const AFFINITY_ORDER: readonly AffinityLevel[] = ['stranger', 'familiar', 'trusted', 'close'];

@@ -26,7 +26,7 @@ const NEGATION_PATTERN = /(不要|不用|别(?!人)|不想|停止|停下|不许|
 
 /** 明确指向角色表演的请求标记（短句可直接触发） */
 const REQUEST_MARKER_PATTERN =
-  /(给我|你来|你给|你(?:能|会|去|快|来|先|再)?(?:跳|转|比|挥|招|伸|鞠|唱|表演|做|来|点|眨|笑|卖|撒|喵)|来(?:一|个|段|支|下|点)|表演|展示|露一手|做一?个|帮我|想看你|要看你|能不能|可以.{0,6}吗|快|show|please|for me)/i;
+  /(给我|你来|你给|你(?:能|会|去|快|来|先|再)?(?:跳|转|比|挥|招|伸|鞠|唱|拍|翻|敬|摆|哭|想|生|打|表演|做|来|点|眨|笑|卖|撒|喵)|来(?:一|个|段|支|下|点)|表演|展示|露一手|做一?个|帮我|想看你|要看你|能不能|可以.{0,6}吗|快|show|please|for me)/i;
 
 /** 泛化「表演 / 露一手」请求，命中后从候选动作中随机抽取 */
 const GENERIC_PERFORM_PATTERN =
@@ -50,7 +50,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   },
   {
     kind: 'action',
-    action: 'dance',
+    action: 'sing',
     label: '唱歌',
     emotion: 'happy',
     effect: 'music',
@@ -106,7 +106,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     effect: 'confetti',
     intensity: 1,
     line: '好耶！一起庆祝一下吧！',
-    pattern: /(庆祝|欢呼|恭喜|太棒了|好耶|撒花|鼓掌|celebrate|cheer|party)/i,
+    pattern: /(庆祝|欢呼|恭喜|太棒了|好耶|撒花|celebrate|cheer|party)/i,
   },
   {
     kind: 'action',
@@ -158,6 +158,126 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     line: '嗯嗯！收到收到～',
     pattern: /(点头|点点头|nods?)/i,
   },
+  {
+    kind: 'action',
+    action: 'clap',
+    label: '拍手',
+    emotion: 'happy',
+    effect: 'sparkle',
+    intensity: 0.8,
+    line: '拍拍手～真棒真棒！',
+    pattern: /(拍(?:个|一下|一)?手|拍拍手|击(?:个|一下)?掌|鼓掌|clap|applause)/i,
+  },
+  {
+    kind: 'action',
+    action: 'think',
+    label: '思考',
+    emotion: 'thinking',
+    effect: 'question',
+    intensity: 0.7,
+    line: '唔…让我认真想一想～',
+    pattern: /(思考|想想|想一想|动脑筋|沉思|think|ponder)/i,
+  },
+  {
+    kind: 'action',
+    action: 'shy',
+    label: '害羞',
+    emotion: 'shy',
+    effect: 'heart',
+    intensity: 0.8,
+    line: '哎呀…被夸得有点不好意思啦～',
+    pattern: /(害羞|不好意思|脸红|羞羞|shy|blush)/i,
+  },
+  {
+    kind: 'action',
+    action: 'angry',
+    label: '生气',
+    emotion: 'annoyed',
+    effect: 'exclamation',
+    intensity: 0.85,
+    line: '哼！我生气啦，快哄哄我嘛～',
+    pattern: /(生气|跺脚|气鼓鼓|angry|stomp)/i,
+  },
+  {
+    kind: 'action',
+    action: 'cry',
+    label: '哭哭',
+    emotion: 'sad',
+    effect: 'sweat',
+    intensity: 0.8,
+    line: '呜呜…人家有点委屈嘛～',
+    pattern: /(哭(?:了|一下|一场)?|哭哭|呜呜(?:呜)?|抹眼泪|装委屈|委屈一下|cry)/i,
+  },
+  {
+    kind: 'action',
+    action: 'eat',
+    label: '吃东西',
+    emotion: 'happy',
+    effect: 'sparkle',
+    intensity: 0.8,
+    line: '啊呜～好好吃！你也来一口？',
+    pattern: /(吃(?:个|点|一下|东西|零食|饭|掉它)|吃东西|吃零食|干饭|eat|snack)/i,
+  },
+  {
+    kind: 'action',
+    action: 'salute',
+    label: '敬礼',
+    emotion: 'focused',
+    effect: 'sparkle',
+    intensity: 0.8,
+    line: '收到！保证完成任务！',
+    pattern: /(敬礼|敬个礼|salute)/i,
+  },
+  {
+    kind: 'action',
+    action: 'sneeze',
+    label: '打喷嚏',
+    emotion: 'surprised',
+    effect: 'exclamation',
+    intensity: 0.8,
+    line: '阿嚏——！谁在念叨我呀？',
+    pattern: /(打喷嚏|喷嚏|哈啾|阿嚏|sneeze)/i,
+  },
+  {
+    kind: 'action',
+    action: 'pose',
+    label: '摆造型',
+    emotion: 'happy',
+    effect: 'stars',
+    intensity: 0.85,
+    line: '看我摆个超酷的造型～',
+    pattern: /(摆(?:个)?pose|摆造型|凹造型|耍帅|摆(?:个)?姿(?:势|态)?|拍照|pose|model)/i,
+  },
+  {
+    kind: 'action',
+    action: 'backflip',
+    label: '翻跟头',
+    emotion: 'excited',
+    effect: 'stars',
+    intensity: 0.95,
+    line: '看我的后空翻！嘿——',
+    pattern: /(翻跟头|后空翻|前空翻|空翻|翻个跟头|翻滚|backflip|somersault|flip)/i,
+  },
+  {
+    kind: 'action',
+    action: 'point',
+    label: '指向',
+    emotion: 'focused',
+    effect: 'sparkle',
+    intensity: 0.65,
+    line: '看那边！发现好东西啦～',
+    pattern: /(指(?:一下|一?指|那边|那里|向)|看那边|快看那边|point)/i,
+  },
+  {
+    kind: 'action',
+    action: 'blink',
+    label: '眨眼',
+    emotion: 'shy',
+    effect: 'sparkle',
+    intensity: 0.7,
+    line: '给你一个 wink～',
+    pattern: /(眨(?:眨)?眼(?:睛)?|抛媚眼|放电|wink|blink)/i,
+  },
 ];
 
 /** 泛化「表演」指令的随机候选 */
@@ -168,6 +288,11 @@ const GENERIC_PERFORM_ACTIONS: readonly PetAction[] = [
   'heart',
   'celebrate',
   'jump',
+  'sing',
+  'clap',
+  'shy',
+  'pose',
+  'backflip',
 ];
 
 function toIntent(definition: CommandDefinition): PerformanceCommandIntent {

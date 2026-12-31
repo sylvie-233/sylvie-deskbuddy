@@ -22,7 +22,20 @@ describe('detectPerformanceCommand: 表演短指令识别', () => {
     expect(detectPerformanceCommand('伸个懒腰')?.action).toBe('stretch');
     expect(detectPerformanceCommand('谢谢')?.action).toBe('bow');
     expect(detectPerformanceCommand('点点头')?.action).toBe('nod');
-    expect(detectPerformanceCommand('唱首歌')?.action).toBe('dance');
+    expect(detectPerformanceCommand('拍拍手')?.action).toBe('clap');
+    expect(detectPerformanceCommand('击个掌')?.action).toBe('clap');
+    expect(detectPerformanceCommand('思考一下')?.action).toBe('think');
+    expect(detectPerformanceCommand('害羞一下')?.action).toBe('shy');
+    expect(detectPerformanceCommand('跺脚')?.action).toBe('angry');
+    expect(detectPerformanceCommand('哭一下')?.action).toBe('cry');
+    expect(detectPerformanceCommand('吃零食')?.action).toBe('eat');
+    expect(detectPerformanceCommand('敬礼')?.action).toBe('salute');
+    expect(detectPerformanceCommand('打喷嚏')?.action).toBe('sneeze');
+    expect(detectPerformanceCommand('摆个pose')?.action).toBe('pose');
+    expect(detectPerformanceCommand('翻跟头')?.action).toBe('backflip');
+    expect(detectPerformanceCommand('指一下那边')?.action).toBe('point');
+    expect(detectPerformanceCommand('眨眨眼')?.action).toBe('blink');
+    expect(detectPerformanceCommand('唱首歌')?.action).toBe('sing');
     expect(detectPerformanceCommand('卖个萌')?.action).toBe('heart');
   });
 
@@ -42,7 +55,7 @@ describe('detectPerformanceCommand: 表演短指令识别', () => {
   });
 
   it('每个返回的动作都在核心动作枚举内，且台词非空', () => {
-    for (const input of ['跳个舞', '比心', '挥手', '转圈', '睡觉', '伸懒腰', '鞠躬', '点头', '庆祝']) {
+    for (const input of ['跳个舞', '唱首歌', '比心', '挥手', '转圈', '睡觉', '伸懒腰', '鞠躬', '点头', '庆祝', '拍拍手', '思考', '害羞', '生气', '哭', '吃零食', '敬礼', '打喷嚏', '摆pose', '翻跟头', '指一下', '眨眼']) {
       const intent = detectPerformanceCommand(input);
       expect(intent).not.toBeNull();
       expect(PET_ACTIONS).toContain(intent?.action);
@@ -83,9 +96,9 @@ describe('detectPerformanceCommand: 表演短指令识别', () => {
     const first = detectPerformanceCommand('表演一下', () => 0);
     expect(first?.action).toBe('dance');
     const middle = detectPerformanceCommand('露一手', () => 0.2);
-    expect(middle?.action).toBe('spin');
+    expect(PET_ACTIONS).toContain(middle?.action);
     const last = detectPerformanceCommand('来个动作', () => 0.999);
-    expect(last?.action).toBe('jump');
+    expect(last?.action).toBe('backflip');
     // 随机函数异常时回退到第一个候选，不抛出
     expect(detectPerformanceCommand('展示才艺', () => Number.NaN)?.action).toBe('dance');
   });

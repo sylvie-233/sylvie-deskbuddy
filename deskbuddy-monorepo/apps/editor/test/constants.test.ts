@@ -87,6 +87,17 @@ describe('constants 基础常量与导出路径', () => {
       'sleep',
       'stretch',
       'bow',
+      'sing',
+      'clap',
+      'think',
+      'shy',
+      'angry',
+      'cry',
+      'eat',
+      'salute',
+      'sneeze',
+      'pose',
+      'backflip',
     ]);
     expect(PET_EMOTIONS).toEqual([
       'neutral',

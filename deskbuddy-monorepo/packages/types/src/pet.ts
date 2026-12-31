@@ -40,7 +40,18 @@ export type PetAction =
   | 'heart'
   | 'sleep'
   | 'stretch'
-  | 'bow';
+  | 'bow'
+  | 'sing'
+  | 'clap'
+  | 'think'
+  | 'shy'
+  | 'angry'
+  | 'cry'
+  | 'eat'
+  | 'salute'
+  | 'sneeze'
+  | 'pose'
+  | 'backflip';
 
 /** 角色表现建议：最终由本地状态机与演出编排器校验后决定是否播放 */
 export interface PetStateHint {
