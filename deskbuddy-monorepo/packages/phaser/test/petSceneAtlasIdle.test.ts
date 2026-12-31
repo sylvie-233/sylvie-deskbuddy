@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AtlasAnimation, AtlasDocument } from '@deskbuddy/types';
+import { PET_ACTIONS } from '@deskbuddy/core';
 
 // PetScene 依赖 Phaser 运行时；Node 测试环境没有 window/canvas，
 // 因此用最小 fake 覆盖场景使用的 Phaser 4 API（Scene/纹理/动画/补间/定时器/精灵）。
@@ -178,6 +179,135 @@ vi.mock('phaser', () => {
     }
   }
 
+  class FakeText {
+    alpha = 1;
+    angle = 0;
+    scaleX = 1;
+    scaleY = 1;
+    depth = 0;
+    x: number;
+    y: number;
+
+    constructor(x: number, y: number) {
+      this.x = x;
+      this.y = y;
+    }
+
+    setOrigin(): this {
+      return this;
+    }
+
+    setDepth(depth: number): this {
+      this.depth = depth;
+      return this;
+    }
+
+    setAlpha(alpha: number): this {
+      this.alpha = alpha;
+      return this;
+    }
+
+    setAngle(angle: number): this {
+      this.angle = angle;
+      return this;
+    }
+
+    setScale(scaleX: number, scaleY?: number): this {
+      this.scaleX = scaleX;
+      this.scaleY = scaleY ?? scaleX;
+      return this;
+    }
+
+    setPosition(x: number, y: number): this {
+      this.x = x;
+      this.y = y;
+      return this;
+    }
+
+    destroy(): void {
+      this.alpha = 0;
+    }
+  }
+
+  class FakeGraphics {
+    depth = 0;
+    x = 0;
+    y = 0;
+    drawCalls = 0;
+    destroyed = false;
+
+    setDepth(depth: number): this {
+      this.depth = depth;
+      return this;
+    }
+
+    setPosition(x: number, y: number): this {
+      this.x = x;
+      this.y = y;
+      return this;
+    }
+
+    lineStyle(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    fillStyle(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    lineBetween(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    strokeCircle(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    beginPath(): this {
+      return this;
+    }
+
+    arc(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    strokePath(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    fillCircle(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    fillTriangle(): this {
+      this.drawCalls += 1;
+      return this;
+    }
+
+    setAlpha(): this {
+      return this;
+    }
+
+    setAngle(): this {
+      return this;
+    }
+
+    setScale(): this {
+      return this;
+    }
+
+    destroy(): void {
+      this.destroyed = true;
+    }
+  }
+
   class FakeTime {
     readonly timers: FakeTimer[] = [];
 
@@ -229,6 +359,8 @@ vi.mock('phaser', () => {
         return sprite;
       },
       zone: (): FakeZone => new FakeZone(),
+      text: (x: number, y: number): FakeText => new FakeText(x, y),
+      graphics: (): FakeGraphics => new FakeGraphics(),
     };
 
     constructor(_config?: { key?: string }) {}
@@ -728,6 +860,28 @@ describe('PetScene: 说话口型动画', () => {
     expect(character?.speaking).toBe(true);
     expect(character?.mouthOpenness).toBe(1);
     expect(internal.speakingTimer).not.toBeNull();
+
+    scene.destroyScene();
+  });
+});
+
+describe('PetScene: 程序化动作库', () => {
+  it('全部动作均可无异常播放并回到待机', () => {
+    const scene = new PetScene({ bus: null, idleLowFrequencyMs: 60000 });
+    scene.create();
+
+    for (const action of PET_ACTIONS) {
+      scene.playAction(action, { durationMs: 900 });
+      if (action === 'idle') {
+        expect(scene.currentAction).toBeNull();
+        expect(scene.isActionActive).toBe(false);
+        continue;
+      }
+      expect(scene.currentAction).toBe(action);
+      expect(scene.isActionActive).toBe(true);
+      scene.resetToIdle();
+      expect(scene.isActionActive).toBe(false);
+    }
 
     scene.destroyScene();
   });

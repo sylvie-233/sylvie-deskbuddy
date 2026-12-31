@@ -61,6 +61,16 @@ describe('sceneUtils: 动作名归一化', () => {
     expect(normalizePetActionName('love')).toBe('heart');
     expect(normalizePetActionName('yawn')).toBe('stretch');
     expect(normalizePetActionName('thanks')).toBe('bow');
+    expect(normalizePetActionName('singing')).toBe('sing');
+    expect(normalizePetActionName('clapping')).toBe('clap');
+    expect(normalizePetActionName('ponder')).toBe('think');
+    expect(normalizePetActionName('blush')).toBe('shy');
+    expect(normalizePetActionName('stomp')).toBe('angry');
+    expect(normalizePetActionName('crying')).toBe('cry');
+    expect(normalizePetActionName('snack')).toBe('eat');
+    expect(normalizePetActionName('sneeze')).toBe('sneeze');
+    expect(normalizePetActionName('modeling')).toBe('pose');
+    expect(normalizePetActionName('somersault')).toBe('backflip');
   });
 
   it('支持全部扩展动作名', () => {
@@ -70,6 +80,17 @@ describe('sceneUtils: 动作名归一化', () => {
     expect(normalizePetActionName('sleep')).toBe('sleep');
     expect(normalizePetActionName('stretch')).toBe('stretch');
     expect(normalizePetActionName('bow')).toBe('bow');
+    expect(normalizePetActionName('sing')).toBe('sing');
+    expect(normalizePetActionName('clap')).toBe('clap');
+    expect(normalizePetActionName('think')).toBe('think');
+    expect(normalizePetActionName('shy')).toBe('shy');
+    expect(normalizePetActionName('angry')).toBe('angry');
+    expect(normalizePetActionName('cry')).toBe('cry');
+    expect(normalizePetActionName('eat')).toBe('eat');
+    expect(normalizePetActionName('salute')).toBe('salute');
+    expect(normalizePetActionName('sneeze')).toBe('sneeze');
+    expect(normalizePetActionName('pose')).toBe('pose');
+    expect(normalizePetActionName('backflip')).toBe('backflip');
   });
 
   it('未知名称、空值与非法键回退为 idle', () => {
