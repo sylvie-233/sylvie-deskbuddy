@@ -67,7 +67,7 @@ pnpm format              # prettier --write
 **IPC**（通道常量在 `apps/desktop/src/main/channels.ts`，契约在 `packages/types/src/ipc.ts`）：
 - `agent:chat-start` / `agent:chat-cancel` / `agent:stream-event` / `agent:invoke-tool` / `agent:get-plugins` / `agent:set-plugin-enabled` / `agent:get-plugin-settings` / `agent:save-plugin-settings` / `agent:get-sessions` / `agent:create-session` / `agent:delete-session` / `agent:get-session` / `agent:confirm` / `agent:confirm-request` / `agent:confirm-resolved` / `agent:get-trace` / `agent:get-performance-config` / `agent:reload-performance-config` / `agent:get-atlas-assets`；
 - `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat` / `trigger-voice` / `voice-hotkey`）；
-- `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/list-directory/search-files/open-file/open-folder）、`speech:synthesize` / `speech:transcribe`（主进程调用 DeepSeek `/v1/tools/tts`、`/v1/tools/asr`，返回 `SpeechServiceResult<T>`，API Key 仅留在主进程）。
+- `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/get-quick-authorize-dirs/list-directory/search-files/open-file/open-folder）、`speech:synthesize` / `speech:transcribe`（主进程调用 DeepSeek `/v1/tools/tts`、`/v1/tools/asr`，返回 `SpeechServiceResult<T>`，API Key 仅留在主进程）。
 - `ipc.ts` 的 `handle/on` 包装会校验 `event.senderFrame.url`（仅信任打包/开发渲染入口），不受信任的 invoke 抛 `untrusted sender`。
 
 **状态流**：
@@ -92,7 +92,7 @@ pnpm format              # prettier --write
 - `speechText.ts`：`stripTextForSpeech`（清洗 Markdown/代码块/链接并按句截断，用于聊天回复朗读）与 `bubbleDurationForText`（按文本长度估算气泡展示时长）；
 - `configValidation.ts` / `schemaValidator.ts`：演出配置（候选池/台词模板/调参/图集）校验与归一化、`loadPerformanceConfig`、`mergePerformanceTuning`；
 - `settings.ts`：`createDefaultAppSettings`、`normalizeAppSettings`、`cloneAppSettings`、`toPublicSettings`（剥离 `apiKey`）；主进程 `Services` 内另有 `normalizeWithApiKey` 合并加密存储的密钥；
-- `pathGuard.ts` / `fileFilters.ts`：授权目录白名单、真实路径与隐藏/系统路径校验、文件名过滤；
+- `authorizedDirs.ts` / `pathGuard.ts` / `fileFilters.ts`：授权目录去重与包含裁剪（保留 AppData 等隐藏/系统路径特例根）、授权目录白名单、真实路径与隐藏/系统路径校验、文件名过滤；
 - `constants.ts`：`LIMITS`（`fileSearchLimit: 20`、`memoryInjectCount: 5`、`memoryInjectChars: 800`、`historyKeepCount: 20`、`maxRequestChars: 20000`、`memoryMaxEntries: 200`、`documentMaxChars: 20000`、`traceReadLimit: 2000`）、`DEFAULT_MODEL_CONFIG`（`provider: 'openai-compatible'`、`baseUrl: 'https://api.deepseek.com/v1'`、`model: 'deepseek-chat'`、`temperature: 0.7`、`maxOutputTokens: 2048`）、`DEFAULT_PET_DISPLAY`、`DEFAULT_PERSONALITY`、`DEFAULT_SPEECH`；
 - `guards.ts` / `errors.ts` / `id.ts` / `text.ts` / `defaults/*`：通用守卫、`BuddyError`/错误码、ID、文本工具、内置默认候选池与台词。
 
@@ -141,14 +141,14 @@ pnpm format              # prettier --write
 ### `packages/react`
 
 - 组件：`bubbles.tsx`（气泡；`isBubbleAutoExpirable` 判定自动过期，`streaming` 或 `pinned` 的气泡不自动消失，解除 `pinned` 后按 `durationMs` 重新计时）、`ChatPanel.tsx`（聊天面板：空内容未聚焦且未聆听时输入区收起为紧凑单行胶囊 `.db-chat__composer--compact`，聚焦/输入/聆听时展开；自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、Esc 清空或收起、发送后收起输入条、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
-- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
+- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录（支持一键放开主进程枚举的可用盘符根/主目录，立即合并保存，隐藏与系统目录仍被拦截）、插件、记忆（仅偏好/事实可编辑，人格统一在「人格」页签维护并提供跳转）；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`mergeAuthorizedDirs`、`buildSaveSettingsRequest` 等纯函数；
 - 样式：`styles.css`（通用主题）。
 
 ### `plugins/*`
 
 | 插件 | 工具 | 说明 |
 | --- | --- | --- |
-| `file-search` | `search_files` / `list_directory` / `open_file` / `open_folder` | 仅在授权目录内操作；结果卡片 `file-list` / `directory-list` / `file-open`；路径经真实路径与隐藏/系统路径复核 |
+| `file-search` | `search_files` / `list_directory` / `open_file` / `open_folder` | 仅在授权目录内操作；搜索前裁剪重叠根并按根公平分配扫描预算；结果卡片 `file-list` / `directory-list` / `file-open`；路径经真实路径与隐藏/系统路径复核 |
 | `document-summary` | `read_document` / `summarize_document` | 读取文档（txt/md/pdf/docx/xlsx/csv/pptx）；上传前需用户确认（`privacy.uploadDocumentConfirmed`）；`summarize_document` 走宿主 `services.summarize` 调用当前模型；隐私模式拒绝 |
 | `note` | `create_note` / `list_notes` | 写入 `notes/*.md`，文件名清洗与重名去重 |
 | `todo` | `create_todo` / `list_todos` / `complete_todo` / `delete_todo` | 读写 `todo/items.json` |
@@ -165,7 +165,7 @@ pnpm format              # prettier --write
 - `src/main/characterModel.ts` / `characterModelLoader.ts`：读取并校验角色模型包，目录优先级 `DESKBUDDY_MODEL_DIR` → `userData/models` → 打包 `resourcesPath/config/models` → 开发 `config/models` → cwd → `apps/desktop/config/models`；校验/读图失败返回 `status: 'invalid'`（`document: null` + errors），供 `agent:get-character-model` / `agent:reload-character-model` 与 `character:model-updated` 广播使用；
 - `src/main/atlasAssets.ts`：读取并校验图集，供 `agent:get-atlas-assets` 返回 `AtlasAssetsPayload`（含 image data URL、`loadedFrom`、errors/warnings）；目录优先级：`DESKBUDDY_ATLAS_DIR` → `userData/atlases`（含 `atlas.json`）→ 打包 `resourcesPath/atlases` → 开发 `app.getAppPath()/src/renderer/phaser/assets/atlases`；校验用 `validateAtlasDocument` + `validateAtlasAgainstConfig`，图片需在目录内且 ≤20MB；配置重载/调参变更后清缓存；
 - `src/main/ipc.ts`：所有 IPC handler（sender 校验、pendingConfirms、记住上传确认后持久化并广播设置）；
-- `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
+- `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`getQuickAuthorizeDirs` 委托 `quickAuthorize.ts` 枚举一键放开授权候选；`saveMemory` 拒绝写入人格设定（分类、`allowPersonalityWrite` 与固定 ID）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
 - `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
 - `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，`handle.finished` 后解除并按 `speechLingerMs` 重新计时；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
