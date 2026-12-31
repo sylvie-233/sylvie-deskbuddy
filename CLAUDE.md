@@ -7,7 +7,7 @@
 - Git 根目录是 `sylvie-deskbuddy/`；**业务代码全部位于 `deskbuddy-monorepo/`**，不要在仓根直接新建 apps/packages。
 - 仓根：
   - `docs/`：产品功能清单、技术栈与目录结构规范、MVP 任务拆分、编辑器设计、截图（`docs/screenshots/`）与赞助二维码；`docs/README.md` 为文档索引；
-  - `README.md`、`CLAUDE.md`、`LICENSE`、`.gitignore`、`manage.ps1`（仓根本地运维脚本：status / install / dev / build / make / test / lint / typecheck / check / e2e / open / logs / backup / clean / help，备份输出到已忽略的 `backups/`）。
+  - `README.md`、`CLAUDE.md`、`LICENSE`、`.gitignore`、`manage.ps1`（仓根本地运维脚本：status / install / dev / slides / build / make / test / lint / typecheck / check / e2e / open / logs / backup / clean / help，备份输出到已忽略的 `backups/`；`slides` 在新窗口启动 Slidev 演示，默认 <http://localhost:3030>）。
 - `deskbuddy-monorepo/`（pnpm workspace + Turborepo）：
   - `apps/desktop`：Electron Forge 8 + Vite 8 + React 19 + Phaser 4 桌面端（宠物窗 / 聊天窗 / 设置窗）；
   - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；

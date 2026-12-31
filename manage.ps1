@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     在仓库根目录封装 deskbuddy-monorepo 的常用操作：查看环境与产物状态、安装依赖、
-    启动桌面端 / 编辑器开发服务、打包桌面端、构建编辑器、生成安装包、运行测试与
+    启动桌面端 / 编辑器 / Slidev 产品演示开发服务、打包桌面端、构建编辑器、生成安装包、运行测试与
     质量检查、Electron E2E 冒烟、打开编辑器或已打包应用、查看插件调用日志、
     备份演出配置 / 图集 / 用户数据以及清理构建产物。
     所有命令均在 deskbuddy-monorepo/ 下通过 pnpm 执行，无需 Docker。
@@ -14,6 +14,7 @@
       status    查看运行环境、依赖、打包产物、编辑器服务、演出配置、图集、用户数据与最近备份
       install   安装依赖（pnpm install）
       dev       在新 PowerShell 窗口启动桌面端 / 编辑器开发服务
+      slides    在新 PowerShell 窗口启动 Slidev 产品演示（demos/slidev，默认端口 3030）
       build     打包桌面端（electron-forge package）与构建编辑器（next build）
       make      生成安装包（Windows 为 NSIS 安装包；macOS/Linux 由 Forge makers 输出）
       test      运行全仓 Vitest 单元测试
@@ -74,6 +75,9 @@
     pwsh ./manage.ps1 dev -Target editor
 
 .EXAMPLE
+    pwsh ./manage.ps1 slides
+
+.EXAMPLE
     pwsh ./manage.ps1 build -Target desktop -Force
 
 .EXAMPLE
@@ -113,7 +117,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('status', 'install', 'dev', 'build', 'make', 'test', 'lint', 'typecheck', 'check', 'e2e', 'open', 'logs', 'backup', 'clean', 'help')]
+    [ValidateSet('status', 'install', 'dev', 'slides', 'build', 'make', 'test', 'lint', 'typecheck', 'check', 'e2e', 'open', 'logs', 'backup', 'clean', 'help')]
     [string]$Action = 'status',
 
     [ValidateSet('desktop', 'editor', 'all')]
@@ -150,6 +154,8 @@ $DesktopOutDir = Join-Path $DesktopRoot 'out'
 $BackupRoot = Join-Path $ScriptRoot 'backups'
 $EditorPort = 5180
 $EditorUrl = "http://127.0.0.1:$EditorPort"
+$SlidesPort = 3030
+$SlidesUrl = "http://localhost:$SlidesPort"
 $PackagedExecutableName = if ($IsWindows) { 'SylvieDeskBuddy.exe' } else { 'SylvieDeskBuddy' }
 
 # ── 通用工具 ────────────────────────────────────────────────────────────────
@@ -612,6 +618,25 @@ function Invoke-DevMode {
     }
 }
 
+function Invoke-Slides {
+    Assert-NodePrerequisites
+    Initialize-Dependencies
+
+    if (Test-TcpPort -Address '127.0.0.1' -Port $SlidesPort) {
+        Write-Host "Slidev 端口 $SlidesPort 已被占用，跳过启动（如演示已在运行可直接访问）。" -ForegroundColor Yellow
+        Write-Host "演示地址：$SlidesUrl" -ForegroundColor Cyan
+        return
+    }
+
+    $pwshPath = (Get-Process -Id $PID).Path
+    if (-not $pwshPath) { $pwshPath = 'pwsh' }
+
+    Write-Host "启动 Slidev 产品演示（pnpm dev:slides）：$SlidesUrl" -ForegroundColor Cyan
+    Start-Process -FilePath $pwshPath -WorkingDirectory $MonorepoRoot -ArgumentList @('-NoExit', '-Command', 'pnpm dev:slides') | Out-Null
+    Write-Host '已在新 PowerShell 窗口启动 Slidev；Ctrl+C 结束对应窗口即可。' -ForegroundColor Green
+    Write-Host "演示地址：$SlidesUrl" -ForegroundColor Cyan
+}
+
 function Invoke-TurboTask {
     param(
         [Parameter(Mandatory)][string]$Task,
@@ -1021,6 +1046,7 @@ function Write-Usage {
   status                       查看环境、依赖、打包产物、编辑器服务、配置与用户数据（默认）
   install                      安装依赖（pnpm install）
   dev        [-Target ...]     在新 PowerShell 窗口启动桌面端 / 编辑器开发服务
+  slides                       在新 PowerShell 窗口启动 Slidev 产品演示（默认 http://localhost:3030）
   build      [-Target ...] [-Force]  打包桌面端 / 构建编辑器（-Force 忽略缓存）
   make                         生成安装包（Windows NSIS；其他平台由 Forge makers 输出）
   test|lint|typecheck [-Target ...]  单元测试 / ESLint / 类型检查
@@ -1038,6 +1064,7 @@ function Write-Usage {
 示例：
   pwsh ./manage.ps1 dev -Target desktop
   pwsh ./manage.ps1 dev -Target editor
+  pwsh ./manage.ps1 slides
   pwsh ./manage.ps1 build -Target desktop -Force
   pwsh ./manage.ps1 test -Target editor
   pwsh ./manage.ps1 check
@@ -1062,6 +1089,10 @@ switch ($Action) {
 
     'dev' {
         Invoke-DevMode
+    }
+
+    'slides' {
+        Invoke-Slides
     }
 
     'build' {
