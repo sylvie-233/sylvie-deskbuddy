@@ -44,6 +44,17 @@ export const IPC_CHANNELS = {
   petShowChat: 'pet:show-chat',
   petTriggerVoice: 'pet:trigger-voice',
   petVoiceHotkey: 'pet:voice-hotkey',
+  petReminder: 'pet:reminder',
+
+  // schedule（定时任务）
+  scheduleList: 'schedule:list',
+  scheduleCreate: 'schedule:create',
+  scheduleUpdate: 'schedule:update',
+  scheduleRemove: 'schedule:remove',
+  scheduleRunNow: 'schedule:run-now',
+  scheduleChanged: 'schedule:changed',
+  /** 主进程 → 聊天窗：定时任务触发自动对话 */
+  chatRunPrompt: 'chat:run-prompt',
 
   // memory
   memoryList: 'memory:list',

@@ -28,6 +28,10 @@ import type {
   PluginResult,
   PluginSummary,
   SaveSettingsRequest,
+  ScheduleFiredPayload,
+  ScheduleInput,
+  ScheduleItem,
+  SchedulePatch,
   SessionEvent,
   SessionMeta,
   SettingsSnapshot,
@@ -284,6 +288,29 @@ const api: DesktopApi = {
     onCharacterModelUpdated(listener: () => void): () => void {
       return subscribe<null>(IPC_CHANNELS.characterModelUpdated, () => listener());
     },
+    onRunPrompt(listener: (payload: ScheduleFiredPayload) => void): () => void {
+      return subscribe<ScheduleFiredPayload>(IPC_CHANNELS.chatRunPrompt, listener);
+    },
+  },
+  schedule: {
+    list(): Promise<ScheduleItem[]> {
+      return invoke<ScheduleItem[]>(IPC_CHANNELS.scheduleList);
+    },
+    create(input: ScheduleInput): Promise<ScheduleItem> {
+      return invoke<ScheduleItem>(IPC_CHANNELS.scheduleCreate, input);
+    },
+    update(id: string, patch: SchedulePatch): Promise<ScheduleItem | null> {
+      return invoke<ScheduleItem | null>(IPC_CHANNELS.scheduleUpdate, id, patch);
+    },
+    remove(id: string): Promise<boolean> {
+      return invoke<boolean>(IPC_CHANNELS.scheduleRemove, id);
+    },
+    runNow(id: string): Promise<boolean> {
+      return invoke<boolean>(IPC_CHANNELS.scheduleRunNow, id);
+    },
+    onChanged(listener: (items: ScheduleItem[]) => void): () => void {
+      return subscribe<ScheduleItem[]>(IPC_CHANNELS.scheduleChanged, listener);
+    },
   },
   memory: {
     list(category?: MemoryCategory): Promise<MemoryEntry[]> {
@@ -405,6 +432,9 @@ const api: DesktopApi = {
     },
     onVoiceHotkey(callback: () => void): () => void {
       return subscribe<void>(IPC_CHANNELS.petVoiceHotkey, callback);
+    },
+    onReminder(callback: (payload: ScheduleFiredPayload) => void): () => void {
+      return subscribe<ScheduleFiredPayload>(IPC_CHANNELS.petReminder, callback);
     },
   },
 };

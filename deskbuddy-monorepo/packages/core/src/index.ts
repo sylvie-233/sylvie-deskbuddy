@@ -25,6 +25,7 @@ export * from './commandIntent';
 export * from './ambient';
 export * from './performanceContent';
 export * from './speechText';
+export * from './schedule';
 export * from './character/limits';
 export * from './character/standardParameters';
 export * from './character/modelValidation';

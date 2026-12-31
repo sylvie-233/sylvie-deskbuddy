@@ -9,6 +9,7 @@ import type { ConfirmDecision, ConfirmRequest, PluginResult, PluginSummary } fro
 import type { ChatSession, SessionEvent, SessionMeta } from './session';
 import type { SaveSettingsRequest, SettingsSnapshot, AppSettingsWithoutSecrets } from './settings';
 import type { PetStateChangePayload } from './events';
+import type { ScheduleApi, ScheduleFiredPayload } from './schedule';
 import type { SpeechApi } from './speech';
 import type { MoodState } from './mood';
 
@@ -80,6 +81,8 @@ export interface AgentApi {
   reloadCharacterModel(): Promise<CharacterModelPayload | null>;
   /** 订阅角色模型重载广播（宠物窗据此重新拉取模型） */
   onCharacterModelUpdated(listener: () => void): () => void;
+  /** 订阅定时任务触发的自动对话请求（对话窗据此发送 prompt） */
+  onRunPrompt(listener: (payload: ScheduleFiredPayload) => void): () => void;
 }
 
 export interface MemoryApi {
@@ -134,6 +137,8 @@ export interface PetApi {
   triggerVoice(): void;
   /** 订阅全局语音快捷键或宠物窗触发的语音输入事件（对话窗使用） */
   onVoiceHotkey(callback: () => void): () => void;
+  /** 订阅定时提醒广播（宠物窗据此展示气泡并朗读） */
+  onReminder(listener: (payload: ScheduleFiredPayload) => void): () => void;
 }
 
 /** Preload 通过 contextBridge 暴露给渲染进程的白名单 API：window.deskBuddy */
@@ -150,4 +155,5 @@ export interface DesktopApi {
   fs: FsApi;
   pet: PetApi;
   speech: SpeechApi;
+  schedule: ScheduleApi;
 }

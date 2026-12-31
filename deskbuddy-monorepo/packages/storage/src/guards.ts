@@ -7,6 +7,7 @@ import type {
   MemoryCategory,
   MemoryEntry,
   PluginCallLog,
+  ScheduleItem,
   SessionEvent,
   SessionMeta,
   TodoItem,
@@ -131,6 +132,37 @@ export function isTodoItem(value: unknown): value is TodoItem {
     isFiniteNumber(value.createdAt) &&
     isFiniteNumber(value.updatedAt) &&
     (value.dueAt === undefined || isFiniteNumber(value.dueAt))
+  );
+}
+
+/** 定时任务条目结构校验（业务规则由 @deskbuddy/core 归一化） */
+export function isScheduleItem(value: unknown): value is ScheduleItem {
+  if (!isRecord(value)) return false;
+  const modeOk = value.mode === 'reminder' || value.mode === 'agent';
+  const kindOk =
+    value.kind === 'once' ||
+    value.kind === 'interval' ||
+    value.kind === 'daily' ||
+    value.kind === 'weekly';
+  return (
+    typeof value.id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.prompt === 'string' &&
+    modeOk &&
+    kindOk &&
+    typeof value.enabled === 'boolean' &&
+    isFiniteNumber(value.createdAt) &&
+    isFiniteNumber(value.updatedAt) &&
+    (value.at === undefined || isFiniteNumber(value.at)) &&
+    (value.intervalMinutes === undefined || isFiniteNumber(value.intervalMinutes)) &&
+    (value.timeOfDay === undefined || typeof value.timeOfDay === 'string') &&
+    (value.weekdays === undefined ||
+      (Array.isArray(value.weekdays) && value.weekdays.every(isFiniteNumber))) &&
+    (value.nextRunAt === undefined || isFiniteNumber(value.nextRunAt)) &&
+    (value.lastRunAt === undefined || isFiniteNumber(value.lastRunAt)) &&
+    (value.lastStatus === undefined || value.lastStatus === 'success' || value.lastStatus === 'error') &&
+    (value.lastMessage === undefined || typeof value.lastMessage === 'string') &&
+    (value.lastError === undefined || typeof value.lastError === 'string')
   );
 }
 

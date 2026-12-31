@@ -10,6 +10,9 @@ import type {
   PerformanceConfigReloadResult,
   PluginSummary,
   SaveSettingsRequest,
+  ScheduleInput,
+  ScheduleItem,
+  SchedulePatch,
   SettingsSnapshot,
 } from '@deskbuddy/types';
 import { asError, messageFromError } from '../../lib/errors';
@@ -29,6 +32,7 @@ export function SettingsWindow() {
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [pluginSettings, setPluginSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [memory, setMemory] = useState<MemoryEntry[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [bond, setBond] = useState<BondState>(() => createInitialBond(Date.now()));
   const [speechAvailability] = useState(() => readSpeechAvailability().ui);
   const [perfConfig, setPerfConfig] = useState<PerformanceConfigPayload | null>(null);
@@ -82,6 +86,15 @@ export function SettingsWindow() {
     }
   }, []);
 
+  const refreshSchedules = useCallback(async () => {
+    try {
+      const list = await window.deskBuddy.schedule?.list?.();
+      if (Array.isArray(list)) setSchedules(list);
+    } catch {
+      // 刷新定时任务列表失败时保留旧列表
+    }
+  }, []);
+
   const refreshMemory = useCallback(async () => {
     try {
       const list = await window.deskBuddy.memory.list();
@@ -96,13 +109,16 @@ export function SettingsWindow() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextSnapshot, nextPlugins, nextMemory, nextBond, nextPerf] = await Promise.all([
-        window.deskBuddy.settings.get(),
-        window.deskBuddy.agent.getPlugins().catch(() => [] as PluginSummary[]),
-        window.deskBuddy.memory.list().catch(() => [] as MemoryEntry[]),
-        window.deskBuddy.memory.getBond().catch(() => null),
-        window.deskBuddy.agent.getPerformanceConfig().catch(() => null),
-      ]);
+      const [nextSnapshot, nextPlugins, nextMemory, nextSchedules, nextBond, nextPerf] =
+        await Promise.all([
+          window.deskBuddy.settings.get(),
+          window.deskBuddy.agent.getPlugins().catch(() => [] as PluginSummary[]),
+          window.deskBuddy.memory.list().catch(() => [] as MemoryEntry[]),
+          window.deskBuddy.schedule?.list?.().catch(() => [] as ScheduleItem[]) ??
+            Promise.resolve([] as ScheduleItem[]),
+          window.deskBuddy.memory.getBond().catch(() => null),
+          window.deskBuddy.agent.getPerformanceConfig().catch(() => null),
+        ]);
       if (seq !== loadSeqRef.current) return;
       if (!nextSnapshot || typeof nextSnapshot !== 'object' || !nextSnapshot.settings) {
         throw new Error('设置数据为空');
@@ -132,6 +148,7 @@ export function SettingsWindow() {
       setPlugins(safePlugins);
       setPluginSettings(nextPluginSettings);
       setMemory(Array.isArray(nextMemory) ? nextMemory : []);
+      setSchedules(Array.isArray(nextSchedules) ? nextSchedules : []);
       setBond(normalizedBond);
       setPerfConfig(nextPerf && typeof nextPerf === 'object' ? nextPerf : null);
       setLoading(false);
@@ -156,6 +173,26 @@ export function SettingsWindow() {
     try {
       const maybe = window.deskBuddy?.agent?.onPerformanceConfig?.((payload) => {
         if (payload && typeof payload === 'object') setPerfConfig(payload);
+      });
+      if (typeof maybe === 'function') unsubscribe = maybe;
+    } catch {
+      // 订阅不可用时忽略
+    }
+    return () => {
+      try {
+        unsubscribe?.();
+      } catch {
+        // 忽略取消订阅异常
+      }
+    };
+  }, []);
+
+  // 订阅定时任务变更广播（宠物窗/对话窗通过插件增删任务时同步刷新）
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const maybe = window.deskBuddy?.schedule?.onChanged?.((items) => {
+        setSchedules(Array.isArray(items) ? items : []);
       });
       if (typeof maybe === 'function') unsubscribe = maybe;
     } catch {
@@ -292,6 +329,57 @@ export function SettingsWindow() {
     }
   };
 
+  const handleCreateSchedule = async (input: ScheduleInput): Promise<void> => {
+    try {
+      await window.deskBuddy.schedule.create(input);
+      await refreshSchedules();
+      notify('定时任务已创建', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '创建定时任务失败');
+      notify(`创建定时任务失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleUpdateSchedule = async (id: string, patch: SchedulePatch): Promise<void> => {
+    try {
+      const updated = await window.deskBuddy.schedule.update(id, patch);
+      if (!updated) throw new Error('定时任务不存在或已被删除');
+      await refreshSchedules();
+      notify(updated.enabled ? '定时任务已更新' : '定时任务已暂停', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '更新定时任务失败');
+      notify(`更新定时任务失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleRemoveSchedule = async (id: string): Promise<void> => {
+    try {
+      const ok = await window.deskBuddy.schedule.remove(id);
+      if (!ok) throw new Error('定时任务不存在或已被删除');
+      await refreshSchedules();
+      notify('定时任务已删除', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '删除定时任务失败');
+      notify(`删除定时任务失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleRunSchedule = async (id: string): Promise<void> => {
+    try {
+      const ran = await window.deskBuddy.schedule.runNow(id);
+      if (!ran) throw new Error('定时任务不存在或已被删除');
+      await refreshSchedules();
+      notify('已立即运行，请查看宠物窗或对话窗', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '运行定时任务失败');
+      notify(`运行定时任务失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
   const handleRomanceChange = async (enabled: boolean): Promise<void> => {
     const base = bondRef.current;
     const nextBond: BondState = { ...base, romanceEnabled: Boolean(enabled) };
@@ -378,7 +466,7 @@ export function SettingsWindow() {
       <header className="settings-topbar">
         <div className="settings-topbar__left">
           <h1 className="settings-topbar__title">设置</h1>
-          <p className="settings-topbar__hint">管理模型、语音、人格、插件与记忆</p>
+          <p className="settings-topbar__hint">管理模型、语音、人格、插件、定时任务与记忆</p>
         </div>
         <div className="settings-topbar__actions">
           <button
@@ -487,6 +575,7 @@ export function SettingsWindow() {
             plugins={plugins}
             pluginSettings={pluginSettings}
             memory={memory}
+            schedules={schedules}
             bond={bond}
             speechAvailability={speechAvailability}
             onSaveSettings={handleSaveSettings}
@@ -497,6 +586,10 @@ export function SettingsWindow() {
             onSaveMemory={handleSaveMemory}
             onForgetMemory={handleForgetMemory}
             onClearMemory={handleClearMemory}
+            onCreateSchedule={handleCreateSchedule}
+            onUpdateSchedule={handleUpdateSchedule}
+            onRemoveSchedule={handleRemoveSchedule}
+            onRunSchedule={handleRunSchedule}
             onRomanceChange={handleRomanceChange}
             disabled={loading}
             saving={saving}

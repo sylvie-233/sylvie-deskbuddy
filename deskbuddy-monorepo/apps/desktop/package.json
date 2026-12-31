@@ -33,6 +33,7 @@
     "@deskbuddy/plugin-memory": "workspace:*",
     "@deskbuddy/plugin-note": "workspace:*",
     "@deskbuddy/plugin-pet-expression": "workspace:*",
+    "@deskbuddy/plugin-scheduler": "workspace:*",
     "@deskbuddy/plugin-todo": "workspace:*",
     "@deskbuddy/plugin-web-search": "workspace:*",
     "@deskbuddy/react": "workspace:*",

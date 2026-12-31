@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { IPC_CHANNELS } from './channels';
 import { registerIpc } from './ipc';
 import type { IpcController } from './ipc';
 import {
@@ -64,6 +65,11 @@ class AppController {
       // 忽略退出阶段异常
     }
     try {
+      this.services.scheduler.stop();
+    } catch {
+      // 忽略退出阶段异常
+    }
+    try {
       this.services.host.dispose();
     } catch {
       // 忽略退出阶段异常
@@ -95,6 +101,19 @@ class AppBootstrap {
 
   async start(): Promise<AppController> {
     await this.services.init();
+
+    // 定时任务触发回调：提醒广播到宠物窗，自动对话拉起对话窗并发送 prompt
+    this.services.scheduler.setHandlers({
+      onReminder: (payload) => {
+        this.services.broadcast(IPC_CHANNELS.petReminder, payload);
+      },
+      onAgentPrompt: (payload) => {
+        this.windows.runScheduledPrompt(payload);
+      },
+      onChanged: (items) => {
+        this.services.broadcast(IPC_CHANNELS.scheduleChanged, items);
+      },
+    });
 
     this.services.attachSideEffects({
       setPetAlwaysOnTop: (value) => {

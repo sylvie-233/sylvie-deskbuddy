@@ -9,6 +9,9 @@ import type {
   PluginSummary,
   PrivacySettings,
   SaveSettingsRequest,
+  ScheduleInput,
+  ScheduleItem,
+  SchedulePatch,
   SettingsSnapshot,
   SpeechSettings,
 } from '@deskbuddy/types';
@@ -24,6 +27,7 @@ import {
 } from './basicSections';
 import { MemorySection } from './MemorySection';
 import { PluginsSection } from './PluginsSection';
+import { ScheduleSection } from './ScheduleSection';
 import type { ModelConfigWithoutKey, SettingsTab, SpeechAvailability } from './shared';
 import {
   buildSaveSettingsRequest,
@@ -52,11 +56,19 @@ export interface SettingsPanelProps {
   onForgetMemory: (id: string) => void | Promise<void>;
   onClearMemory: () => void | Promise<void>;
   onRomanceChange?: (enabled: boolean) => void | Promise<void>;
+  /** 定时任务列表（设置页「定时任务」分区） */
+  schedules?: ScheduleItem[];
+  onCreateSchedule?: (input: ScheduleInput) => void | Promise<void>;
+  onUpdateSchedule?: (id: string, patch: SchedulePatch) => void | Promise<void>;
+  onRemoveSchedule?: (id: string) => void | Promise<void>;
+  onRunSchedule?: (id: string) => void | Promise<void>;
   disabled?: boolean;
   saving?: boolean;
   defaultTab?: SettingsTab;
   className?: string;
 }
+
+const noop = () => undefined;
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '通用' },
@@ -67,6 +79,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'privacy', label: '隐私' },
   { id: 'dirs', label: '授权目录' },
   { id: 'plugins', label: '插件' },
+  { id: 'schedule', label: '定时任务' },
   { id: 'memory', label: '记忆' },
 ];
 
@@ -95,6 +108,11 @@ export function SettingsPanel({
   onForgetMemory,
   onClearMemory,
   onRomanceChange,
+  schedules,
+  onCreateSchedule,
+  onUpdateSchedule,
+  onRemoveSchedule,
+  onRunSchedule,
   disabled = false,
   saving = false,
   defaultTab = 'model',
@@ -316,6 +334,17 @@ export function SettingsPanel({
               pluginSettings={pluginSettings ?? {}}
               onToggle={onTogglePlugin}
               onSaveSettings={onSavePluginSettings}
+            />
+          ) : null}
+
+          {activeTab === 'schedule' ? (
+            <ScheduleSection
+              items={Array.isArray(schedules) ? schedules : []}
+              disabled={disabled}
+              onCreate={onCreateSchedule ?? noop}
+              onUpdate={onUpdateSchedule ?? noop}
+              onRemove={onRemoveSchedule ?? noop}
+              onRunNow={onRunSchedule ?? noop}
             />
           ) : null}
 

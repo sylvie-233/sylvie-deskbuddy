@@ -33,6 +33,7 @@ export type SettingsTab =
   | 'privacy'
   | 'dirs'
   | 'plugins'
+  | 'schedule'
   | 'memory';
 
 /** 闲置降频阈值范围（毫秒） */

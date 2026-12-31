@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
 import type { WebContents, WebPreferences } from 'electron';
+import type { ScheduleFiredPayload } from '@deskbuddy/types';
 import type { AppServices } from './services';
 import { IPC_CHANNELS } from './channels';
 import { createSecurityPolicy, hardenWebContents, installSessionSecurity } from './security';
@@ -68,6 +69,7 @@ export class WindowManager {
 
   private pendingShowChat = false;
   private pendingVoiceHotkey = false;
+  private pendingRunPrompt: ScheduleFiredPayload | null = null;
   private pendingShowSettings = false;
 
   private moveRemainderX = 0;
@@ -284,6 +286,7 @@ export class WindowManager {
         win.focus();
       }
       this.flushPendingVoiceHotkey();
+      this.flushPendingRunPrompt();
     });
 
     win.on('close', (event) => {
@@ -291,6 +294,7 @@ export class WindowManager {
       event.preventDefault();
       this.pendingShowChat = false;
       this.pendingVoiceHotkey = false;
+      this.pendingRunPrompt = null;
       if (!win.isDestroyed()) win.hide();
     });
     win.on('closed', () => {
@@ -299,6 +303,7 @@ export class WindowManager {
         this.chatReady = false;
         this.pendingShowChat = false;
         this.pendingVoiceHotkey = false;
+        this.pendingRunPrompt = null;
       }
     });
 
@@ -320,6 +325,7 @@ export class WindowManager {
     if (!win.isVisible()) win.show();
     win.focus();
     this.flushPendingVoiceHotkey();
+    this.flushPendingRunPrompt();
   }
 
   /**
@@ -343,6 +349,34 @@ export class WindowManager {
       if (win.isDestroyed() || this.chatWindow !== win) return;
       try {
         win.webContents.send(IPC_CHANNELS.petVoiceHotkey);
+      } catch {
+        // 忽略发送失败
+      }
+    }, 220);
+  }
+
+  /**
+   * 定时任务「自动对话」触发：拉起对话窗并补发待发送的 prompt。
+   * 对话窗尚未就绪时先记录，待 ready-to-show 后补发。
+   */
+  runScheduledPrompt(payload: ScheduleFiredPayload): void {
+    if (this.lifecycle.quitting) return;
+    this.pendingRunPrompt = payload;
+    this.showChat();
+    this.flushPendingRunPrompt();
+  }
+
+  private flushPendingRunPrompt(): void {
+    if (!this.pendingRunPrompt) return;
+    const win = this.chatWindow;
+    if (!win || win.isDestroyed() || !this.chatReady) return;
+    const payload = this.pendingRunPrompt;
+    this.pendingRunPrompt = null;
+    // 与语音热键相同：稍作延迟，确保新建对话窗的 React 订阅已完成
+    setTimeout(() => {
+      if (win.isDestroyed() || this.chatWindow !== win) return;
+      try {
+        win.webContents.send(IPC_CHANNELS.chatRunPrompt, payload);
       } catch {
         // 忽略发送失败
       }

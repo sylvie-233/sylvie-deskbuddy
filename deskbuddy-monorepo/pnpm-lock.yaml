@@ -50,6 +50,9 @@ importers:
       '@deskbuddy/plugin-pet-expression':
         specifier: workspace:*
         version: link:../../plugins/pet-expression
+      '@deskbuddy/plugin-scheduler':
+        specifier: workspace:*
+        version: link:../../plugins/scheduler
       '@deskbuddy/plugin-todo':
         specifier: workspace:*
         version: link:../../plugins/todo
@@ -684,6 +687,37 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
+
+  plugins/scheduler:
+    dependencies:
+      '@deskbuddy/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@deskbuddy/types':
+        specifier: workspace:*
+        version: link:../../packages/types
+    devDependencies:
+      '@deskbuddy/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@deskbuddy/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: ^22.10.5
+        version: 22.20.8
+      eslint:
+        specifier: ^9.18.0
+        version: 9.39.5(jiti@2.7.0)
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.7
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(jiti@2.7.0))
 
   plugins/todo:
     dependencies:

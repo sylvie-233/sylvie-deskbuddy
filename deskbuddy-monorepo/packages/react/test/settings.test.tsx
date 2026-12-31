@@ -16,6 +16,7 @@ import {
   PersonalitySection,
   PluginsSection,
   PrivacySection,
+  ScheduleSection,
   SettingsPanel,
   SpeechSettingsSection,
   buildSaveSettingsRequest,
@@ -23,6 +24,7 @@ import {
   mergeAuthorizedDirs,
   mergePetDisplay,
   mergePrivacySettings,
+  toDateTimeLocalValue,
 } from '../src';
 
 const noop = () => undefined;
@@ -174,13 +176,13 @@ function panelProps() {
 }
 
 describe('SettingsPanel', () => {
-  it('renders the header, all nine tabs and the default model tab', () => {
+  it('renders the header, all ten tabs and the default model tab', () => {
     const html = renderToStaticMarkup(<SettingsPanel {...panelProps()} />);
     expect(html).toContain('aria-label="设置"');
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tabpanel"');
     expect(html).toContain('data-active-tab="model"');
-    for (const tab of ['通用', '模型', '语音', '人格', '角色', '隐私', '授权目录', '插件', '记忆']) {
+    for (const tab of ['通用', '模型', '语音', '人格', '角色', '隐私', '授权目录', '插件', '定时任务', '记忆']) {
       expect(html).toContain(`>${tab}</button>`);
     }
     expect(html).toContain('aria-selected="true"');
@@ -224,6 +226,14 @@ describe('SettingsPanel', () => {
     expect(characterHtml).toContain('data-active-tab="character"');
     expect(characterHtml).toContain('角色设置');
     expect(characterHtml).not.toContain('模型设置');
+
+    const scheduleHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="schedule" />,
+    );
+    expect(scheduleHtml).toContain('data-active-tab="schedule"');
+    expect(scheduleHtml).toContain('新建定时任务');
+    expect(scheduleHtml).toContain('已有任务（0）');
+    expect(scheduleHtml).not.toContain('模型设置');
   });
 
   it('renders general tab fields with core pet defaults', () => {
@@ -764,5 +774,99 @@ describe('settings sections', () => {
     expect(html).toContain('暂无事实记忆');
     expect(html).toContain('当前环境未提供恋爱向开关回调，开关暂不可用。');
     expect(html).toContain('清空非人格记忆');
+  });
+});
+
+
+describe('ScheduleSection', () => {
+  const noop = () => undefined;
+
+  it('toDateTimeLocalValue 输出本地 datetime-local 格式', () => {
+    const ts = new Date(2026, 0, 5, 9, 7, 30, 0).getTime();
+    expect(toDateTimeLocalValue(ts)).toBe('2026-01-05T09:07');
+    expect(toDateTimeLocalValue(Number.NaN)).toBe('');
+  });
+
+  it('渲染新建表单与空列表提示', () => {
+    const html = renderToStaticMarkup(
+      <ScheduleSection items={[]} onCreate={noop} onUpdate={noop} onRemove={noop} onRunNow={noop} />,
+    );
+    expect(html).toContain('定时任务');
+    expect(html).toContain('新建定时任务');
+    expect(html).toContain('aria-label="新建定时任务"');
+    expect(html).toContain('任务标题');
+    expect(html).toContain('任务内容');
+    expect(html).toContain('触发方式');
+    expect(html).toContain('宠物提醒（宠物气泡 + 朗读）');
+    expect(html).toContain('自动对话（自动发送消息）');
+    expect(html).toContain('重复规则');
+    expect(html).toContain('触发时间');
+    expect(html).toContain('type="datetime-local"');
+    expect(html).toContain('创建定时任务');
+    expect(html).toContain('已有任务（0）');
+    expect(html).toContain('还没有定时任务');
+    expect(html).not.toContain('每周任务');
+  });
+
+  it('渲染已有任务：规则、下次触发、上次结果与操作按钮', () => {
+    const now = new Date(2026, 0, 5, 10, 0, 0, 0).getTime();
+    const items = [
+      {
+        id: 's1',
+        title: '喝水提醒',
+        prompt: '该喝水了',
+        mode: 'reminder' as const,
+        kind: 'interval' as const,
+        intervalMinutes: 30,
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+        nextRunAt: new Date(2026, 0, 5, 10, 30, 0, 0).getTime(),
+        lastRunAt: new Date(2026, 0, 5, 10, 0, 0, 0).getTime(),
+        lastStatus: 'success' as const,
+        lastMessage: '已发送宠物提醒',
+      },
+      {
+        id: 's2',
+        title: '周报整理',
+        prompt: '帮我整理周报',
+        mode: 'agent' as const,
+        kind: 'weekly' as const,
+        timeOfDay: '18:00',
+        weekdays: [1, 5],
+        enabled: false,
+        createdAt: now,
+        updatedAt: now,
+        lastStatus: 'error' as const,
+        lastError: '应用未运行期间已错过触发时间，任务已停用',
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <ScheduleSection
+        items={items}
+        onCreate={noop}
+        onUpdate={noop}
+        onRemove={noop}
+        onRunNow={noop}
+      />,
+    );
+    expect(html).toContain('已有任务（2）');
+    expect(html).toContain('喝水提醒');
+    expect(html).toContain('该喝水了');
+    expect(html).toContain('每 30 分钟');
+    expect(html).toContain('宠物提醒');
+    expect(html).toContain('已启用');
+    expect(html).toContain('2026-01-05 10:30');
+    expect(html).toContain('已发送宠物提醒');
+    expect(html).toContain('周报整理');
+    expect(html).toContain('每周一、周五 18:00');
+    expect(html).toContain('自动对话');
+    expect(html).toContain('已暂停');
+    expect(html).toContain('应用未运行期间已错过触发时间');
+    expect(html).toContain('立即运行');
+    expect(html).toContain('data-action="toggle-schedule"');
+    expect(html).toContain('启用');
+    expect(html).toContain('data-action="remove-schedule"');
+    expect(html).toContain('data-schedule-id="s1"');
   });
 });

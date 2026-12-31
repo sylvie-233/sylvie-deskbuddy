@@ -1,0 +1,93 @@
+{
+  "id": "scheduler",
+  "name": "定时任务",
+  "version": "0.1.0",
+  "description": "创建、查看与取消定时提醒和自动对话任务",
+  "permissions": [],
+  "tools": [
+    {
+      "name": "create_schedule",
+      "description": "创建本地定时任务：按规则在指定时间向宠物窗发送提醒（mode=reminder），或自动在对话窗发送一条消息（mode=agent）。用户要求「每天几点提醒我」「每隔多久做某事」「某时刻帮我…」时调用；需要用户确认。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "任务标题（1-80 字符）",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "prompt": {
+            "type": "string",
+            "description": "提醒内容或要发给对话的消息（1-2000 字符）",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["reminder", "agent"],
+            "description": "触发方式：reminder=宠物窗气泡提醒并朗读；agent=自动打开对话窗发送 prompt（默认 reminder）"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["once", "interval", "daily", "weekly"],
+            "description": "重复规则：once=一次性 / interval=间隔重复 / daily=每天 / weekly=每周"
+          },
+          "at": {
+            "type": "number",
+            "description": "一次性任务触发时间（毫秒时间戳，必须晚于当前时间；kind=once 时必填）"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "description": "间隔分钟数（1-10080；kind=interval 时必填）",
+            "minimum": 1,
+            "maximum": 10080
+          },
+          "timeOfDay": {
+            "type": "string",
+            "description": "本地时间 HH:mm，例如 09:00（kind=daily 或 weekly 时必填）"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": { "type": "number", "minimum": 0, "maximum": 6 },
+            "description": "星期列表，0=周日 … 6=周六（kind=weekly 时必填，至少一天）"
+          }
+        },
+        "required": ["title", "prompt", "kind"],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true,
+      "confirmationTitle": "创建定时任务",
+      "confirmationMessage": "允许按此规则创建定时任务吗？创建后会在设定时间自动提醒或发起对话。"
+    },
+    {
+      "name": "list_schedules",
+      "description": "列出当前所有本地定时任务及其规则、下次触发时间和上次执行结果",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "cancel_schedule",
+      "description": "按任务 ID 取消（删除）一个本地定时任务",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "要取消的定时任务 ID（可先用 list_schedules 查询）",
+            "minLength": 1
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [],
+  "cards": ["schedule", "schedule-list"],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}

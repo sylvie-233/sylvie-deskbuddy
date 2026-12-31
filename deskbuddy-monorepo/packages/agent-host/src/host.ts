@@ -49,6 +49,7 @@ import type {
   PluginLogger,
   PluginPaths,
   PluginResult,
+  ScheduleHostPort,
   SessionEvent,
 } from '@deskbuddy/types';
 import { ConfirmManager } from './confirm';
@@ -82,6 +83,8 @@ export interface AgentHostOptions {
       signal?: AbortSignal;
     }): Promise<string>;
     paths: PluginPaths;
+    /** 定时任务宿主能力（可选；缺省时定时任务插件会返回服务不可用） */
+    scheduler?: ScheduleHostPort;
   };
   /** 当前动作目录（内置动作 + 角色模型 Motion 动作）；缺省仅内置动作 */
   getActionCatalog?: () => ActionCatalog;
@@ -1199,6 +1202,7 @@ export class AgentHost {
           return this.options.services.summarize(input);
         },
         isActionAvailable: (action) => this.getActionCatalog().isPlayable(action),
+        ...(this.options.services.scheduler ? { scheduler: this.options.services.scheduler } : {}),
         suggestPetState: (hint) => {
           const safeHint = normalizePetStateHint(hint, this.getActionCatalog());
           if (!safeHint) return;

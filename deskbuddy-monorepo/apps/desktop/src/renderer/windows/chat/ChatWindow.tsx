@@ -592,6 +592,36 @@ export function ChatWindow() {
     };
   }, []);
 
+  // 定时任务「自动对话」触发：主进程拉起对话窗后发送 prompt，自动发出一条消息
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const maybe = window.deskBuddy?.agent?.onRunPrompt?.((payload) => {
+        const text = typeof payload?.prompt === 'string' ? payload.prompt.trim() : '';
+        if (text.length === 0) return;
+        const state = useChatStore.getState();
+        if (state.streaming || state.sessionsLoading || state.messagesLoading) {
+          state.pushToast(
+            `定时任务「${payload.title || '未命名'}」已触发，但当前正在生成回复，请稍后重试`,
+            'info',
+          );
+          return;
+        }
+        void state.sendMessage(text);
+      });
+      if (typeof maybe === 'function') unsubscribe = maybe;
+    } catch {
+      // 订阅不可用时忽略
+    }
+    return () => {
+      try {
+        unsubscribe?.();
+      } catch {
+        // 忽略取消订阅异常
+      }
+    };
+  }, []);
+
   const stopListening = () => {
     const controller = speechRef.current;
     if (controller?.listening) void controller.cancelListening();

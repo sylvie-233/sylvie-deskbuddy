@@ -10,6 +10,7 @@ import type {
   ChatSession,
   MemoryEntry,
   PluginCallLog,
+  ScheduleItem,
   SessionEvent,
   TodoItem,
 } from '@deskbuddy/types';
@@ -91,6 +92,20 @@ function makeTodo(id: string, text: string, done = false, dueAt?: number): TodoI
     createdAt: 100,
     updatedAt: 200,
     ...(dueAt === undefined ? {} : { dueAt }),
+  };
+}
+
+function makeSchedule(id: string, title: string): ScheduleItem {
+  return {
+    id,
+    title,
+    prompt: `${title}的内容`,
+    mode: 'reminder',
+    kind: 'interval',
+    intervalMinutes: 30,
+    enabled: true,
+    createdAt: 100,
+    updatedAt: 200,
   };
 }
 
@@ -179,9 +194,10 @@ describe('@deskbuddy/storage', () => {
       await storage.writeBond(makeBond());
       await storage.writeNote('懒创建', '正文');
       await storage.writeTodos([makeTodo('t1', '写周报')]);
+      await storage.writeSchedules([makeSchedule('s1', '喝水提醒')]);
       await storage.appendPluginCallLog(makeLog(1, 'search_files'));
 
-      for (const sub of ['config', 'sessions', 'traces', 'memory', 'notes', 'todo', 'logs']) {
+      for (const sub of ['config', 'sessions', 'traces', 'memory', 'notes', 'todo', 'schedules', 'logs']) {
         const info = await stat(join(dir, sub));
         expect(info.isDirectory()).toBe(true);
       }
@@ -614,6 +630,36 @@ describe('@deskbuddy/storage', () => {
 
       await writeFile(todoPath, '{broken', 'utf8');
       await expect(storage.readTodos()).resolves.toEqual([]);
+    });
+  });
+
+  describe('定时任务', () => {
+    it('读写定时任务 roundtrip，落盘为 JSON 数组', async () => {
+      await expect(storage.readSchedules()).resolves.toEqual([]);
+      const items: ScheduleItem[] = [
+        makeSchedule('s1', '喝水提醒'),
+        { ...makeSchedule('s2', '周报整理'), mode: 'agent', kind: 'weekly', timeOfDay: '18:00', weekdays: [1, 5], nextRunAt: 1_800_000_000_000, lastStatus: 'success', lastMessage: '已触发' },
+      ];
+      await storage.writeSchedules(items);
+
+      const raw = await readJsonValue(join(dir, 'schedules', 'items.json'));
+      expect(raw).toEqual(items);
+      await expect(storage.readSchedules()).resolves.toEqual(items);
+    });
+
+    it('兼容 { items }、损坏文件返回 []、过滤无效条目', async () => {
+      await storage.init();
+      const schedulePath = join(dir, 'schedules', 'items.json');
+      const items = [makeSchedule('s1', '旧格式')];
+      await writeFile(schedulePath, JSON.stringify({ items: [...items, { id: 'bad' }, null] }), 'utf8');
+      await expect(storage.readSchedules()).resolves.toEqual(items);
+
+      await writeFile(schedulePath, '{broken', 'utf8');
+      await expect(storage.readSchedules()).resolves.toEqual([]);
+    });
+
+    it('写入非数组抛出异常', async () => {
+      await expect(storage.writeSchedules(null as unknown as ScheduleItem[])).rejects.toThrow('定时任务条目必须为数组');
     });
   });
 

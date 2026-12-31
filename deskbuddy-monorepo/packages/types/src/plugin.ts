@@ -1,6 +1,7 @@
 import type { ErrorCode, AppError } from './errors';
 import type { MemoryPort } from './memory';
 import type { PetStateHint } from './pet';
+import type { ScheduleHostPort } from './schedule';
 import type { AppSettings } from './settings';
 
 /** JSON Schema（入参/结果结构描述，最小集；可按标准 JSON Schema 扩展） */
@@ -145,6 +146,8 @@ export interface PluginHostServices {
   isActionAvailable?(action: string): boolean;
   confirm(request: Omit<ConfirmRequest, 'id' | 'pluginId' | 'pluginName'>): Promise<ConfirmDecision>;
   memory: MemoryPort;
+  /** 定时任务能力（由桌面宿主注入；缺省时定时任务插件返回不可用） */
+  scheduler?: ScheduleHostPort;
   paths: PluginPaths;
   now(): number;
 }

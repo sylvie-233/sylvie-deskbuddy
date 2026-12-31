@@ -43,6 +43,7 @@ import { todoPlugin } from '@deskbuddy/plugin-todo';
 import { petExpressionPlugin } from '@deskbuddy/plugin-pet-expression';
 import { memoryPlugin } from '@deskbuddy/plugin-memory';
 import { webSearchPlugin } from '@deskbuddy/plugin-web-search';
+import { schedulerPlugin } from '@deskbuddy/plugin-scheduler';
 import { LocalStorage } from '@deskbuddy/storage';
 import type { SecretCipher } from '@deskbuddy/storage';
 import {
@@ -89,6 +90,7 @@ import { loadCharacterModel } from './characterModel';
 import { MockLlmClient } from './mockLlm';
 import { resolveShortcutAccelerator, resolveVoiceShortcutAccelerator } from './paths';
 import { listQuickAuthorizeDirs } from './quickAuthorize';
+import { SchedulerService } from './scheduler';
 
 const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
   fileSearchPlugin,
@@ -98,6 +100,7 @@ const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
   petExpressionPlugin,
   memoryPlugin,
   webSearchPlugin,
+  schedulerPlugin,
 ];
 
 const SUMMARY_SYSTEM_PROMPT =
@@ -325,6 +328,7 @@ export class AppServices {
   readonly registry: PluginRegistry;
   readonly llm: LlmClient;
   readonly host: AgentHost;
+  readonly scheduler: SchedulerService;
 
   private settings: AppSettings;
   private apiKey = '';
@@ -344,6 +348,7 @@ export class AppServices {
     this.storage = new LocalStorage({ userDataDir: options.userDataDir, cipher: this.cipher });
     this.settings = normalizeWithApiKey({}, '');
     this.memory = new LocalMemoryService(this.storage);
+    this.scheduler = new SchedulerService({ store: this.storage });
 
     for (const plugin of BUILT_IN_PLUGINS) {
       const defaults: Record<string, unknown> = {};
@@ -377,6 +382,11 @@ export class AppServices {
         openFolder: (folderPath) => this.openFolder(folderPath),
         summarize: (input) => this.summarizeDocument(input),
         paths: this.getPluginPaths(),
+        scheduler: {
+          create: (input) => this.scheduler.create(input),
+          list: () => this.scheduler.list(),
+          remove: (id) => this.scheduler.remove(id),
+        },
       },
       onPetHint: (hint) => this.emitPetHint(hint),
       onConfirmRequest: (request) => {
@@ -409,6 +419,8 @@ export class AppServices {
     this.performancePayload = await this.computePerformancePayload(this.settings);
     // app ready 后按当前设置应用一次开机自启
     this.applyAutoLaunch(this.settings);
+    // 载入定时任务并启动轮询（处理器由 AppBootstrap 在窗口创建后通过 setHandlers 注入）
+    await this.scheduler.init();
   }
 
   attachSideEffects(sideEffects: AppSideEffects): void {

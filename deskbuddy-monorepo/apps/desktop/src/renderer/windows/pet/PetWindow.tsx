@@ -32,6 +32,7 @@ import type {
   PetPerformPayload,
   PetPerformancePayload,
   PhaseSignal,
+  ScheduleFiredPayload,
   SettingsSnapshot,
 } from '@deskbuddy/types';
 import { GlobalConfirmDialog } from '../../components/GlobalConfirmDialog';
@@ -1443,9 +1444,34 @@ export function PetWindow() {
         }
       };
 
+      /** 定时任务提醒：弹出气泡、朗读并播放提示动作 */
+      const handleReminder = (payload: ScheduleFiredPayload): void => {
+        if (disposed || !payload || typeof payload.prompt !== 'string') return;
+        const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+        const prompt = payload.prompt.trim();
+        const content =
+          prompt.length === 0
+            ? title
+            : title.length === 0 || title === prompt
+              ? prompt
+              : `${title}：${prompt}`;
+        if (content.length === 0) return;
+        const text = `提醒：${content}`;
+        const bubbleId = emitBubble(text, 'line', durationForText(text));
+        speakLine(text, bubbleId);
+        performDirect({
+          action: 'wave',
+          emotion: 'happy',
+          effect: 'sparkle',
+          intensity: 0.75,
+          source: 'system',
+        });
+      };
+
       subscribe(() => window.deskBuddy.pet.onAgentEvent(handleAgentEvent));
       subscribe(() => window.deskBuddy.pet.onSettingsUpdated(handleSettingsUpdated));
       subscribe(() => window.deskBuddy.pet.onBondChange(handleBondBroadcast));
+      subscribe(() => window.deskBuddy.pet.onReminder(handleReminder));
       subscribe(() => window.deskBuddy.agent.onPerformanceConfig(handlePerformanceConfig));
       if (typeof window.deskBuddy.agent.onCharacterModelUpdated === 'function') {
         subscribe(() =>

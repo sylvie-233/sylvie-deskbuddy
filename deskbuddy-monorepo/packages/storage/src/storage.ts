@@ -10,6 +10,7 @@ import type {
   NoteData,
   NoteListData,
   PluginCallLog,
+  ScheduleItem,
   SessionEvent,
   SessionMeta,
   TodoItem,
@@ -27,6 +28,7 @@ import {
   isBondState,
   isMemoryEntry,
   isPluginCallLog,
+  isScheduleItem,
   isTodoItem,
   isTraceEvent,
   isValidSessionId,
@@ -63,6 +65,7 @@ export interface StoredPaths {
   memoryDir: string;
   notesDir: string;
   todoDir: string;
+  schedulesDir: string;
   logsDir: string;
 }
 
@@ -167,6 +170,7 @@ export class LocalStorage {
       memoryDir: join(root, 'memory'),
       notesDir: join(root, 'notes'),
       todoDir: join(root, 'todo'),
+      schedulesDir: join(root, 'schedules'),
       logsDir: join(root, 'logs'),
     };
     this.cipher = options.cipher;
@@ -189,6 +193,7 @@ export class LocalStorage {
       this._paths.memoryDir,
       this._paths.notesDir,
       this._paths.todoDir,
+      this._paths.schedulesDir,
       this._paths.logsDir,
     ];
     await Promise.all(dirs.map((dir) => mkdir(dir, { recursive: true })));
@@ -619,6 +624,35 @@ export class LocalStorage {
       throw new Error('待办条目必须为数组');
     }
     await writeFileAtomic(this.todosPath, stringifyJson(items));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 定时任务
+  // ---------------------------------------------------------------------------
+
+  private get schedulesPath(): string {
+    return this.userDataPath('schedules', 'items.json');
+  }
+
+  /** 读取定时任务；兼容 `{ items: [...] }` 与裸数组，损坏时返回 [] */
+  async readSchedules(): Promise<ScheduleItem[]> {
+    const value = await readJsonValue(this.schedulesPath);
+    let list: unknown[];
+    if (Array.isArray(value)) {
+      list = value;
+    } else if (isRecord(value) && Array.isArray(value.items)) {
+      list = value.items;
+    } else {
+      return [];
+    }
+    return list.filter(isScheduleItem);
+  }
+
+  async writeSchedules(items: ScheduleItem[]): Promise<void> {
+    if (!Array.isArray(items)) {
+      throw new Error('定时任务条目必须为数组');
+    }
+    await writeFileAtomic(this.schedulesPath, stringifyJson(items));
   }
 
   // ---------------------------------------------------------------------------

@@ -42,5 +42,8 @@ export type { PluginsSectionProps } from './settings/PluginsSection';
 export { MemorySection } from './settings/MemorySection';
 export type { MemorySectionProps } from './settings/MemorySection';
 
+export { ScheduleSection, toDateTimeLocalValue } from './settings/ScheduleSection';
+export type { ScheduleSectionProps } from './settings/ScheduleSection';
+
 export { SettingsPanel } from './settings/SettingsPanel';
 export type { SettingsPanelProps } from './settings/SettingsPanel';

@@ -5,6 +5,8 @@ import type {
   AgentStreamEvent,
   ChatRequest,
   PluginResult,
+  ScheduleInput,
+  SchedulePatch,
 } from '@deskbuddy/types';
 import { IPC_CHANNELS } from './channels';
 import { isTrustedRendererUrl } from './security';
@@ -273,6 +275,24 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   handle(IPC_CHANNELS.memoryClear, () => services.clearMemory());
   handle(IPC_CHANNELS.memoryGetBond, () => services.getBond());
   handle(IPC_CHANNELS.memorySaveBond, (_event, bond: unknown) => services.saveBond(bond));
+
+  // ── Schedule（定时任务）───────────────────────────────────
+
+  const asId = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+  handle(IPC_CHANNELS.scheduleList, () => services.scheduler.list());
+  handle(IPC_CHANNELS.scheduleCreate, (_event, input: unknown) =>
+    services.scheduler.create(input as ScheduleInput),
+  );
+  handle(IPC_CHANNELS.scheduleUpdate, (_event, id: unknown, patch: unknown) =>
+    services.scheduler.update(asId(id), patch as SchedulePatch),
+  );
+  handle(IPC_CHANNELS.scheduleRemove, (_event, id: unknown) =>
+    services.scheduler.remove(asId(id)),
+  );
+  handle(IPC_CHANNELS.scheduleRunNow, (_event, id: unknown) =>
+    services.scheduler.runNow(asId(id)),
+  );
 
   // ── Settings ─────────────────────────────────────────────
 
