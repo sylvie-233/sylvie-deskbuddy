@@ -2082,6 +2082,26 @@
   background: var(--db-color-border);
 }
 
+.db-toolbar__btn--toggle {
+  color: var(--db-color-text-muted);
+}
+
+.db-toolbar--collapsed {
+  padding: 4px;
+  opacity: 0.82;
+  transition: opacity var(--db-transition-fast);
+}
+
+.db-toolbar--collapsed:hover,
+.db-toolbar--collapsed:focus-within {
+  opacity: 1;
+}
+
+.db-toolbar--collapsed .db-toolbar__btn--toggle {
+  width: 32px;
+  height: 32px;
+}
+
 /* ==========================================================================
    设置面板与各分区
    ========================================================================== */

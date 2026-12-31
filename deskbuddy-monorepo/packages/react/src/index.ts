@@ -4,6 +4,8 @@ export type { BubbleLayerProps } from './bubbles';
 export {
   ChatIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CloseIcon,
   FileIcon,
   FolderIcon,

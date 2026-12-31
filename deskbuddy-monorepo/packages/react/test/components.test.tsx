@@ -888,4 +888,23 @@ describe('PetToolbar', () => {
     expect(html).toContain('停止语音播报');
     expect(html).toContain('disabled=""');
   });
+
+  it('collapses to a single expand button and restores the full toolbar', () => {
+    const expanded = renderToStaticMarkup(
+      <PetToolbar {...baseProps} onToggleCollapsed={noop} />,
+    );
+    expect(expanded).toContain('收起工具栏');
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).toContain('打开聊天');
+
+    const collapsed = renderToStaticMarkup(
+      <PetToolbar {...baseProps} collapsed onToggleCollapsed={noop} />,
+    );
+    expect(collapsed).toContain('db-toolbar--collapsed');
+    expect(collapsed).toContain('展开工具栏');
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain('打开聊天');
+    expect(collapsed).not.toContain('打开设置');
+    expect(collapsed).not.toContain('隐藏角色');
+  });
 });

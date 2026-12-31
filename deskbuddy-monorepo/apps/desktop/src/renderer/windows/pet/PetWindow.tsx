@@ -115,6 +115,26 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
   return Math.min(max, Math.max(min, num));
 }
 
+const TOOLBAR_COLLAPSED_STORAGE_KEY = 'deskbuddy.petToolbarCollapsed';
+
+/** 读取工具栏折叠偏好（异常时回退为展开） */
+function readToolbarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(TOOLBAR_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 持久化工具栏折叠偏好 */
+function saveToolbarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(TOOLBAR_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+  } catch {
+    // 忽略本地存储异常
+  }
+}
+
 /**
  * 宠物窗：
  * - Phaser 占位角色 + PerformanceRuntime 演出调度 + petBus 事件桥接；
@@ -133,6 +153,7 @@ export function PetWindow() {
   const [speechAvailability] = useState(() => readSpeechAvailability().ui);
   const [apiKeyConfigured, setApiKeyConfigured] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState(readToolbarCollapsed);
   const [initError, setInitError] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -198,6 +219,14 @@ export function PetWindow() {
     }
     return false;
   }, []);
+
+  const handleToggleToolbarCollapsed = () => {
+    setToolbarCollapsed((prev) => {
+      const next = !prev;
+      saveToolbarCollapsed(next);
+      return next;
+    });
+  };
 
   const handleToggleChat = () => {
     setChatOpen((prev) => !prev);
@@ -847,6 +876,8 @@ export function PetWindow() {
           micAvailable={micAvailable}
           ttsSpeaking={ttsSpeaking}
           onStopSpeaking={handleStopSpeaking}
+          collapsed={toolbarCollapsed}
+          onToggleCollapsed={handleToggleToolbarCollapsed}
         />
       </div>
 
