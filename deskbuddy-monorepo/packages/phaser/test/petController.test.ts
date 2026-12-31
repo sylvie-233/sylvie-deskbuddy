@@ -913,6 +913,82 @@ describe('PetController 交互与其他总线事件', () => {
 
 // ── 销毁 ────────────────────────────────────────────────────
 
+describe('PetController pet:perform 直接表演', () => {
+  it('播放指定动作、情绪与特效，并透传强度与时长', () => {
+    const { controller, calls, bus } = setup();
+    bus.emit('pet:perform', {
+      action: 'dance',
+      emotion: 'excited',
+      effect: 'music',
+      intensity: 0.9,
+      durationMs: 2600,
+      source: 'user',
+    });
+    expect(emotions(calls)).toEqual(['excited']);
+    expect(effectCalls(calls)).toEqual([{ type: 'effect', effect: 'music', opts: { intensity: 0.9 } }]);
+    expect(actionCalls(calls)).toEqual([
+      { type: 'action', action: 'dance', opts: { durationMs: 2600, emotion: 'excited' } },
+    ]);
+    controller.dispose();
+  });
+
+  it('支持动作别名与特效资源键，省略可选字段时不传多余参数', () => {
+    const { controller, calls, bus } = setup();
+    bus.emit('pet:perform', { action: 'dancing' as unknown as 'dance', effect: 'effect:happy:hearts' });
+    expect(effectCalls(calls)).toEqual([{ type: 'effect', effect: 'hearts' }]);
+    expect(actionCalls(calls)).toEqual([{ type: 'action', action: 'dance', opts: {} }]);
+    controller.dispose();
+  });
+
+  it('idle 或非法动作回落到待机；非法情绪与空特效被忽略；强度钳制到 0~1', () => {
+    const { controller, calls, bus } = setup();
+    bus.emit('pet:perform', { action: 'idle' });
+    expect(idleCount(calls)).toBe(1);
+    expect(actionCalls(calls)).toHaveLength(0);
+
+    bus.emit('pet:perform', {
+      action: 'moonwalk' as unknown as 'wave',
+      emotion: 'angry' as unknown as PetEmotion,
+      effect: '   ',
+      intensity: 5,
+    });
+    expect(idleCount(calls)).toBe(2);
+    expect(emotions(calls)).toEqual([]);
+    expect(effectCalls(calls)).toHaveLength(0);
+
+    bus.emit('pet:perform', { action: 'heart', effect: 'heart', intensity: 5 });
+    expect(effectCalls(calls)).toEqual([{ type: 'effect', effect: 'heart', opts: { intensity: 1 } }]);
+    controller.dispose();
+  });
+
+  it('取消旧演出尚未触发的动作与特效定时器，并重置闲置降频计时', () => {
+    const { controller, calls, bus, scheduler } = setup({ idleLowFrequencyMs: 1000 });
+    scheduler.advance(1000);
+    expect(lowFrequencyFlags(calls)).toEqual([true]);
+
+    const script: PerformanceScript = {
+      event: 'thinking',
+      beat: { lineDelayMs: 0, actionStartMs: 500, effectStartMs: 400, holdMs: 0 },
+      lineText: '思考中',
+      candidate: makeCandidate({ action: 'point', effects: ['dots'], durationMs: 1500 }),
+      interruptible: true,
+    };
+    bus.emit('pet:performance', { script });
+    const before = actionCalls(calls).length;
+
+    bus.emit('pet:perform', { action: 'spin', emotion: 'happy', effect: 'sparkle' });
+    expect(lowFrequencyFlags(calls)).toEqual([true, false]);
+    expect(actionCalls(calls).slice(before)).toEqual([
+      { type: 'action', action: 'spin', opts: { emotion: 'happy' } },
+    ]);
+    // 旧脚本的动作/特效定时器已被清除，推进时间不会再触发
+    scheduler.advance(600);
+    expect(actionCalls(calls).slice(before)).toHaveLength(1);
+    expect(effectCalls(calls)).toEqual([{ type: 'effect', effect: 'sparkle' }]);
+    controller.dispose();
+  });
+});
+
 describe('PetController.dispose', () => {
   it('清理全部定时器与事件订阅，重复调用安全', () => {
     const { controller, calls, bus, scheduler } = setup({ idleLowFrequencyMs: 60000 });

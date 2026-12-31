@@ -3,6 +3,7 @@ import type {
   PetAction,
   PetEffectPayload,
   PetEmotion,
+  PetPerformPayload,
   PetPerformancePayload,
   PetReadyPayload,
   PetSpeakingPayload,
@@ -13,6 +14,7 @@ import { DEFAULT_PERFORMANCE_TUNING, PET_EMOTIONS, PET_STATES, PetStateMachine, 
 import type { DirectedPerformanceScript } from '@deskbuddy/core';
 import type { PetBus } from './performanceRuntime';
 import { parseAssetKey, petStateForPerformanceEvent } from './performanceRuntime';
+import { normalizePetActionName } from './sceneUtils';
 
 /** 控制器调用场景播放动作时的参数 */
 export interface PetActionPlaybackOptions {
@@ -358,6 +360,50 @@ export class PetController {
     }, totalMs);
   }
 
+  /**
+   * 处理 pet:perform：直接委托场景播放一次指定动作 + 可选特效/情绪。
+   * 用于用户点击回应、待机主动演出、聊天表演指令以及模型建议的表演，
+   * 会取消尚未触发的旧脚本定时器，避免动作叠加。
+   */
+  handlePerform(payload: PetPerformPayload): void {
+    if (this.disposed || !payload || typeof payload !== 'object') return;
+    const at = this.nowFn();
+    this.clearAllTimers();
+    this.scriptToken += 1;
+    this.activeScriptValue = null;
+    this.touchInteraction(at);
+
+    const emotion = isPetEmotionValue(payload.emotion) ? payload.emotion : undefined;
+    if (emotion !== undefined) this.adapter.setEmotion(emotion);
+
+    if (typeof payload.effect === 'string' && payload.effect.trim().length > 0) {
+      const effectName = parseAssetName(payload.effect);
+      if (effectName !== null) {
+        const intensity =
+          typeof payload.intensity === 'number' && Number.isFinite(payload.intensity)
+            ? Math.min(1, Math.max(0, payload.intensity))
+            : undefined;
+        if (intensity !== undefined) {
+          this.adapter.playEffect(effectName, { intensity });
+        } else {
+          this.adapter.playEffect(effectName);
+        }
+      }
+    }
+
+    const action = normalizePetActionName(payload.action);
+    if (action === 'idle') {
+      this.adapter.resetToIdle();
+      return;
+    }
+    const opts: PetActionPlaybackOptions = {};
+    if (typeof payload.durationMs === 'number' && Number.isFinite(payload.durationMs) && payload.durationMs > 0) {
+      opts.durationMs = payload.durationMs;
+    }
+    if (emotion !== undefined) opts.emotion = emotion;
+    this.adapter.playAction(action, opts);
+  }
+
   /** 处理 pet:state-change：同步状态机、切换表情，并在无演出接管时播放默认动作 */
   handleStateChange(payload: PetStateChangePayload): void {
     if (this.disposed || !payload || !isPetStateValue(payload.state)) return;
@@ -456,6 +502,7 @@ export class PetController {
     if (!bus) return;
     this.unsubscribers.push(
       bus.on('pet:performance', (payload) => this.handlePerformancePayload(payload)),
+      bus.on('pet:perform', (payload) => this.handlePerform(payload)),
       bus.on('pet:state-change', (payload) => this.handleStateChange(payload)),
       bus.on('pet:play-effect', (payload) => this.handlePlayEffect(payload)),
       bus.on('pet:speaking', (payload) => this.handleSpeaking(payload)),

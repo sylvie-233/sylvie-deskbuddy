@@ -1314,6 +1314,406 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
         });
         break;
       }
+      case 'dance': {
+        const cycles = 3;
+        const leg = clampNumber(durationMs / (cycles * 2), 180, 420);
+        this.addActionTween({
+          targets: character.root,
+          x: { from: baseX - 18, to: baseX + 18 },
+          duration: leg,
+          yoyo: true,
+          repeat: cycles - 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          angle: { from: -7, to: 7 },
+          duration: leg,
+          yoyo: true,
+          repeat: cycles - 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          y: { from: baseY, to: baseY - 10 },
+          duration: leg / 2,
+          yoyo: true,
+          repeat: cycles * 2 - 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: { from: character.pawLeftBaseAngle, to: 150 },
+          duration: leg,
+          yoyo: true,
+          repeat: cycles - 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: { from: character.pawRightBaseAngle, to: -150 },
+          duration: leg,
+          yoyo: true,
+          repeat: cycles - 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: -8, to: 8 },
+          duration: leg,
+          yoyo: true,
+          repeat: cycles - 1,
+          ease: 'Sine.easeInOut',
+        });
+        const notes = [
+          { x: -84, y: -148, symbol: '♪', color: '#8e7bd0', delay: 0 },
+          { x: 96, y: -128, symbol: '♫', color: '#ff8f6b', delay: Math.round(leg * 0.6) },
+          { x: -112, y: -96, symbol: '♪', color: '#ff9fb5', delay: Math.round(leg * 1.2) },
+        ];
+        for (const note of notes) {
+          const label = this.createActionDecorText(
+            note.symbol,
+            note.color,
+            30,
+            baseX + note.x,
+            baseY + note.y,
+          );
+          label.setAlpha(0);
+          this.addActionTween({
+            targets: label,
+            y: { from: baseY + note.y, to: baseY + note.y - 34 },
+            alpha: { from: 0, to: 1 },
+            duration: Math.max(220, leg),
+            delay: note.delay,
+            yoyo: true,
+            repeat: 1,
+            ease: 'Sine.easeInOut',
+          });
+        }
+        break;
+      }
+      case 'jump': {
+        const leg = clampNumber(durationMs * 0.2, 160, 260);
+        this.addActionTween({
+          targets: character.root,
+          scaleY: { from: 1, to: 0.9 },
+          scaleX: { from: 1, to: 1.06 },
+          duration: Math.round(leg * 0.5),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          y: { from: baseY, to: baseY - 64 },
+          duration: leg,
+          delay: Math.round(leg * 0.3),
+          yoyo: true,
+          repeat: 1,
+          ease: 'Quad.easeOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: 150,
+          duration: leg,
+          delay: Math.round(leg * 0.3),
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: -150,
+          duration: leg,
+          delay: Math.round(leg * 0.3),
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: 0, to: -6 },
+          duration: leg,
+          delay: Math.round(leg * 0.3),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        break;
+      }
+      case 'spin': {
+        const half = clampNumber(durationMs * 0.24, 240, 420);
+        this.addActionTween({
+          targets: character.root,
+          scaleX: { from: 1, to: -1 },
+          duration: half,
+          yoyo: true,
+          repeat: 1,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          y: { from: baseY, to: baseY - 12 },
+          duration: half,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: 120,
+          duration: half,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: -120,
+          duration: half,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: -5, to: 5 },
+          duration: half,
+          yoyo: true,
+          repeat: 3,
+          ease: 'Sine.easeInOut',
+        });
+        break;
+      }
+      case 'heart': {
+        const move = clampNumber(durationMs * 0.22, 240, 360);
+        const hold = Math.max(100, durationMs - move * 2 - 160);
+        this.addActionTween({
+          targets: character.pawLeft,
+          x: -16,
+          y: 6,
+          angle: 128,
+          duration: move,
+          hold,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          x: 16,
+          y: 6,
+          angle: -128,
+          duration: move,
+          hold,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: 0, to: -8 },
+          duration: move,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          scaleY: { from: 1, to: 0.97 },
+          duration: move,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        const hearts = [
+          { x: -46, y: -144, size: 38, color: '#ff6b9d', delay: Math.round(move * 0.5) },
+          { x: 54, y: -132, size: 28, color: '#ff9fb5', delay: Math.round(move * 0.9) },
+        ];
+        for (const heart of hearts) {
+          const label = this.createActionDecorText(
+            '♥',
+            heart.color,
+            heart.size,
+            baseX + heart.x,
+            baseY + heart.y,
+          );
+          label.setAlpha(0).setScale(0.6);
+          this.addActionTween({
+            targets: label,
+            y: { from: baseY + heart.y, to: baseY + heart.y - 30 },
+            alpha: { from: 0, to: 1 },
+            scale: { from: 0.6, to: 1.1 },
+            duration: Math.max(240, move),
+            delay: heart.delay,
+            yoyo: true,
+            repeat: 1,
+            ease: 'Sine.easeInOut',
+          });
+        }
+        break;
+      }
+      case 'sleep': {
+        character.setBlink(true);
+        this.addActionTimer(
+          Math.max(80, durationMs - 180),
+          () => {
+            if (token === this.actionToken) character.setBlink(false);
+          },
+          token,
+        );
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: 0, to: 11 },
+          y: { from: headY, to: headY + 8 },
+          duration: 420,
+          hold: Math.max(200, durationMs - 1100),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.root,
+          scaleY: { from: 1, to: 0.96 },
+          scaleX: { from: 1, to: 1.02 },
+          duration: 520,
+          hold: Math.max(200, durationMs - 1200),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: 12,
+          y: 74,
+          duration: 380,
+          hold: Math.max(200, durationMs - 1000),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: -12,
+          y: 74,
+          duration: 380,
+          hold: Math.max(200, durationMs - 1000),
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        const zs = [
+          { x: 52, y: -118, size: 30, delay: 200 },
+          { x: 78, y: -148, size: 24, delay: 600 },
+          { x: 102, y: -174, size: 20, delay: 1000 },
+        ];
+        for (const z of zs) {
+          const label = this.createActionDecorText(
+            'z',
+            '#9b85d6',
+            z.size,
+            baseX + z.x,
+            baseY + z.y,
+          );
+          label.setAlpha(0);
+          this.addActionTween({
+            targets: label,
+            y: { from: baseY + z.y, to: baseY + z.y - 20 },
+            alpha: { from: 0, to: 1 },
+            duration: 520,
+            delay: z.delay,
+            yoyo: true,
+            ease: 'Sine.easeInOut',
+          });
+        }
+        break;
+      }
+      case 'stretch': {
+        const up = clampNumber(durationMs * 0.3, 300, 520);
+        const hold = Math.max(120, durationMs - up * 2 - 160);
+        this.addActionTween({
+          targets: character.root,
+          scaleY: { from: 1, to: 1.12 },
+          scaleX: { from: 1, to: 0.94 },
+          y: { from: baseY, to: baseY - 14 },
+          duration: up,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: 158,
+          y: 46,
+          duration: up,
+          hold,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: -158,
+          y: 46,
+          duration: up,
+          hold,
+          yoyo: true,
+          ease: 'Back.easeOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: 0, to: -4 },
+          y: { from: headY, to: headY - 8 },
+          duration: up,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        const yawn = this.createActionDecorText('～', '#8e7bd0', 30, baseX + 56, baseY - 132);
+        yawn.setAlpha(0);
+        this.addActionTween({
+          targets: yawn,
+          y: { from: baseY - 132, to: baseY - 148 },
+          alpha: { from: 0, to: 1 },
+          duration: up,
+          delay: up,
+          yoyo: true,
+          repeat: 1,
+          ease: 'Sine.easeInOut',
+        });
+        break;
+      }
+      case 'bow': {
+        const lean = clampNumber(durationMs * 0.24, 260, 420);
+        const hold = Math.max(160, durationMs - lean * 2 - 200);
+        this.addActionTween({
+          targets: character.root,
+          angle: { from: 0, to: 16 },
+          duration: lean,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.head,
+          angle: { from: 0, to: 14 },
+          y: { from: headY, to: headY + 10 },
+          duration: lean,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawLeft,
+          angle: 10,
+          x: -40,
+          y: 58,
+          duration: lean,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        this.addActionTween({
+          targets: character.pawRight,
+          angle: -10,
+          x: 40,
+          y: 58,
+          duration: lean,
+          hold,
+          yoyo: true,
+          ease: 'Sine.easeInOut',
+        });
+        break;
+      }
       case 'idle':
       default: {
         this.addActionTween({
