@@ -72,6 +72,10 @@ describe('normalizeAppSettings', () => {
       volume: 0.5,
       voice: 'zh-CN-XiaoxiaoNeural',
       asrProvider: 'openai-compatible',
+      ttsProvider: 'web-speech',
+      ttsVoiceId: 'stella',
+      ttsFilterMarkdown: true,
+      speechBaseUrl: '',
     });
     expect(result.personality).toEqual({ name: '小助手', persona: '温柔', greeting: '你好' });
     expect(result.privacy).toEqual({ privacyMode: true, uploadDocumentConfirmed: false, logSavingEnabled: true });
@@ -118,7 +122,11 @@ describe('normalizeAppSettings', () => {
     expect(result.speech.pitch).toBe(0);
     expect(result.speech.volume).toBe(1);
     expect(result.speech.voice).toBe('');
-    expect(result.speech.asrProvider).toBeUndefined();
+    expect(result.speech.asrProvider).toBe('web-speech');
+    expect(result.speech.ttsProvider).toBe('web-speech');
+    expect(result.speech.ttsVoiceId).toBe('stella');
+    expect(result.speech.ttsFilterMarkdown).toBe(true);
+    expect(result.speech.speechBaseUrl).toBe('');
     expect(result.pet?.scale).toBe(2);
     expect(result.pet?.opacity).toBe(0.2);
     expect(result.pet?.bubbleOpacity).toBe(1);
@@ -148,13 +156,45 @@ describe('normalizeAppSettings', () => {
     );
   });
 
-  it('preserves apiKey only when given a string and ignores invalid asrProvider', () => {
+  it('preserves apiKey only when given a string and normalizes provider fields', () => {
     expect(normalizeAppSettings({ model: { apiKey: 123 } }).model.apiKey).toBe('');
     expect(normalizeAppSettings({ model: { apiKey: 'sk-keep' } }).model.apiKey).toBe('sk-keep');
     expect(normalizeAppSettings({ speech: { asrProvider: 'mock' } }).speech.asrProvider).toBe('mock');
+    expect(normalizeAppSettings({ speech: { asrProvider: 'deepseek' } }).speech.asrProvider).toBe('deepseek');
     expect(normalizeAppSettings({ speech: { asrProvider: 'web-speech' } }).speech.asrProvider).toBe('web-speech');
-    expect(normalizeAppSettings({ speech: { asrProvider: 'cloud' } }).speech.asrProvider).toBeUndefined();
-    expect('asrProvider' in normalizeAppSettings({ speech: { asrProvider: 'cloud' } }).speech).toBe(false);
+    expect(normalizeAppSettings({ speech: { asrProvider: 'cloud' } }).speech.asrProvider).toBe('web-speech');
+  });
+
+  it('normalizes DeepSeek speech settings', () => {
+    const deepseek = normalizeAppSettings({
+      speech: {
+        asrProvider: 'deepseek',
+        ttsProvider: 'deepseek',
+        ttsVoiceId: 'tide',
+        ttsFilterMarkdown: false,
+        speechBaseUrl: '  https://api.deepseek.com  ',
+      },
+    }).speech;
+    expect(deepseek.asrProvider).toBe('deepseek');
+    expect(deepseek.ttsProvider).toBe('deepseek');
+    expect(deepseek.ttsVoiceId).toBe('tide');
+    expect(deepseek.ttsFilterMarkdown).toBe(false);
+    expect(deepseek.speechBaseUrl).toBe('https://api.deepseek.com');
+
+    const invalid = normalizeAppSettings({
+      speech: {
+        ttsProvider: 'openai',
+        ttsVoiceId: 'nova',
+        ttsFilterMarkdown: 'yes',
+        speechBaseUrl: 123,
+      },
+    }).speech;
+    expect(invalid.ttsProvider).toBe('web-speech');
+    expect(invalid.ttsVoiceId).toBe('stella');
+    expect(invalid.ttsFilterMarkdown).toBe(true);
+    expect(invalid.speechBaseUrl).toBe('');
+    expect('ttsProvider' in invalid).toBe(true);
+    expect('ttsVoiceId' in invalid).toBe(true);
   });
 
   it('normalizes plugins from booleans and runtime objects', () => {

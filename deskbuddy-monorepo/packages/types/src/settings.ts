@@ -10,6 +10,15 @@ export interface ModelConfig {
   maxOutputTokens: number;
 }
 
+/** 语音识别提供方：web-speech 浏览器能力 / deepseek DeepSeek 云端转写 / openai-compatible 预留 / mock 占位 */
+export type SpeechAsrProvider = 'web-speech' | 'deepseek' | 'openai-compatible' | 'mock';
+
+/** 语音合成提供方：web-speech 浏览器能力 / deepseek DeepSeek 云端合成 */
+export type SpeechTtsProvider = 'web-speech' | 'deepseek';
+
+/** DeepSeek TTS 音色：stella 女声（默认）/ tide 男声 */
+export type DeepSeekTtsVoiceId = 'stella' | 'tide';
+
 export interface SpeechSettings {
   asrEnabled: boolean;
   ttsEnabled: boolean;
@@ -17,8 +26,14 @@ export interface SpeechSettings {
   pitch?: number;
   volume?: number;
   voice?: string;
-  /** 语音识别提供方：web-speech 浏览器能力 / openai-compatible 云端转写 / mock 占位 */
-  asrProvider?: 'web-speech' | 'openai-compatible' | 'mock';
+  asrProvider?: SpeechAsrProvider;
+  ttsProvider?: SpeechTtsProvider;
+  /** DeepSeek TTS 音色，默认 stella */
+  ttsVoiceId?: DeepSeekTtsVoiceId;
+  /** DeepSeek TTS 是否过滤 Markdown 标记，默认 true */
+  ttsFilterMarkdown?: boolean;
+  /** 语音服务 Base URL；留空跟随模型 baseUrl（DeepSeek 自动拼接 /v1/tools/tts 与 /v1/tools/asr） */
+  speechBaseUrl?: string;
 }
 
 export interface PersonalitySettings {

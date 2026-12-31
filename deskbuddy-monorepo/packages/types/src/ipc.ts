@@ -7,6 +7,7 @@ import type { ConfirmDecision, ConfirmRequest, PluginResult, PluginSummary } fro
 import type { ChatSession, SessionEvent, SessionMeta } from './session';
 import type { SaveSettingsRequest, SettingsSnapshot, AppSettingsWithoutSecrets } from './settings';
 import type { PetStateChangePayload } from './events';
+import type { SpeechApi } from './speech';
 import type { MoodState } from './mood';
 
 export interface PerformanceConfigReloadResult {
@@ -129,4 +130,5 @@ export interface DesktopApi {
   settings: SettingsApi;
   fs: FsApi;
   pet: PetApi;
+  speech: SpeechApi;
 }

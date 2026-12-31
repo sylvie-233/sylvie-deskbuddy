@@ -9,14 +9,15 @@ import type {
   PrivacySettings,
   SpeechSettings,
 } from '@deskbuddy/types';
-import { createDefaultAppSettings, DEFAULT_PET_DISPLAY } from './constants';
+import {
+  createDefaultAppSettings,
+  DEFAULT_PET_DISPLAY,
+  SPEECH_ASR_PROVIDERS,
+  SPEECH_TTS_PROVIDERS,
+} from './constants';
 import { cleanStringList, isFiniteNumber, isPlainObject, isRecord } from './guards';
 
-const ASR_PROVIDERS: readonly NonNullable<SpeechSettings['asrProvider']>[] = [
-  'web-speech',
-  'openai-compatible',
-  'mock',
-];
+const DEEPSEEK_TTS_VOICES = ['stella', 'tide'] as const;
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   if (!isFiniteNumber(value)) return fallback;
@@ -37,6 +38,12 @@ function pickString(value: unknown, fallback: string, allowEmpty = false): strin
   const trimmed = value.trim();
   if (!allowEmpty && trimmed.length === 0) return fallback;
   return trimmed;
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
 }
 
 function normalizeModel(raw: unknown, defaults: ModelConfig): ModelConfig {
@@ -62,11 +69,12 @@ function normalizeSpeech(raw: unknown, defaults: SpeechSettings): SpeechSettings
     pitch: clampNumber(raw.pitch, 0, 2, defaults.pitch ?? 1),
     volume: clampNumber(raw.volume, 0, 1, defaults.volume ?? 0.9),
     voice: pickString(raw.voice, defaults.voice ?? '', true),
+    asrProvider: pickEnum(raw.asrProvider, SPEECH_ASR_PROVIDERS, defaults.asrProvider ?? 'web-speech'),
+    ttsProvider: pickEnum(raw.ttsProvider, SPEECH_TTS_PROVIDERS, defaults.ttsProvider ?? 'web-speech'),
+    ttsVoiceId: pickEnum(raw.ttsVoiceId, DEEPSEEK_TTS_VOICES, defaults.ttsVoiceId ?? 'stella'),
+    ttsFilterMarkdown: pickBoolean(raw.ttsFilterMarkdown, defaults.ttsFilterMarkdown !== false),
+    speechBaseUrl: pickString(raw.speechBaseUrl, defaults.speechBaseUrl ?? '', true),
   };
-  const provider = raw.asrProvider;
-  if (typeof provider === 'string' && (ASR_PROVIDERS as readonly string[]).includes(provider)) {
-    speech.asrProvider = provider as NonNullable<SpeechSettings['asrProvider']>;
-  }
   return speech;
 }
 

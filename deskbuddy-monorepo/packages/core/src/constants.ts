@@ -17,7 +17,9 @@ import type {
   PetEmotion,
   PetState,
   PrivacySettings,
+  SpeechAsrProvider,
   SpeechSettings,
+  SpeechTtsProvider,
 } from '@deskbuddy/types';
 
 /** 演出/配置类 JSON 文件的当前格式版本 */
@@ -67,6 +69,17 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   logSavingEnabled: true,
 };
 
+/** 语音识别提供方合法取值（openai-compatible 为预留值，保留以兼容旧设置） */
+export const SPEECH_ASR_PROVIDERS: readonly SpeechAsrProvider[] = [
+  'web-speech',
+  'deepseek',
+  'openai-compatible',
+  'mock',
+];
+
+/** 语音合成提供方合法取值 */
+export const SPEECH_TTS_PROVIDERS: readonly SpeechTtsProvider[] = ['web-speech', 'deepseek'];
+
 export const DEFAULT_SPEECH: SpeechSettings = {
   asrEnabled: true,
   ttsEnabled: false,
@@ -74,6 +87,11 @@ export const DEFAULT_SPEECH: SpeechSettings = {
   pitch: 1,
   volume: 0.9,
   voice: '',
+  asrProvider: 'web-speech',
+  ttsProvider: 'web-speech',
+  ttsVoiceId: 'stella',
+  ttsFilterMarkdown: true,
+  speechBaseUrl: '',
 };
 
 /** 创建一份全新的默认设置（深拷贝，避免共享可变引用） */
