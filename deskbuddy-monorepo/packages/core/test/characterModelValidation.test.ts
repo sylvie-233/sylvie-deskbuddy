@@ -536,3 +536,42 @@ describe('遮挡蒙版（E-25 / formatVersion 1.1）', () => {
     expect(result.errors).toEqual([]);
   });
 });
+
+
+describe('图层组（E-26 / formatVersion 1.2）', () => {
+  it('合法图层组与网格归属通过校验', () => {
+    const doc = createDemoDocument();
+    const meshes = doc.artMeshes as Record<string, unknown>[];
+    doc.formatVersion = '1.2.0';
+    doc.layerGroups = [
+      { id: 'head_group', name: '头部', parent: null, zIndex: 20, opacity: 0.8 },
+      { id: 'face_group', name: '脸组', parent: 'head_group', zIndex: 5, opacity: 0.5 },
+    ];
+    meshes[1]!.group = 'face_group';
+    meshes[2]!.group = 'head_group';
+    const result = validateCharacterModel(doc);
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('拒绝无效图层组：重复 id、不存在父级、成环、非法透明度与 zIndex、网格引用缺失组', () => {
+    const doc = createDemoDocument();
+    doc.layerGroups = [
+      { id: 'g1', parent: 'g2', zIndex: 0, opacity: 2 },
+      { id: 'g1', parent: 'nope', zIndex: 1.5, opacity: 1 },
+      { id: 'g2', parent: 'g1', zIndex: 0, opacity: 1 },
+      { id: 'g3', parent: 'g3', zIndex: 0, opacity: 1 },
+    ];
+    (doc.artMeshes as Record<string, unknown>[])[0]!.group = 'missing_group';
+    const result = validateCharacterModel(doc);
+    expect(result.ok).toBe(false);
+    const messages = result.errors.map((issue) => `${issue.path} ${issue.message}`).join('\n');
+    expect(messages).toContain('重复的图层组 id「g1」');
+    expect(messages).toContain('opacity');
+    expect(messages).toContain('引用了不存在的图层组「nope」');
+    expect(messages).toContain('图层组父子关系成环');
+    expect(messages).toContain('图层组不能以自身为父级');
+    expect(messages).toContain('引用了不存在的图层组「missing_group」');
+    expect(messages).toContain('zIndex 必须是 [-1000, 1000] 内的整数');
+  });
+});

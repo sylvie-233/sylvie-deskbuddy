@@ -347,6 +347,13 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
             </dd>
           </div>
           <div>
+            <dt>图层组 / 绘制调用</dt>
+            <dd>
+              {stats.layerGroups} / {stats.drawCalls}
+              {stats.clippedMeshes > 0 ? `（蒙版裁剪 ${stats.clippedMeshes}）` : ''}
+            </dd>
+          </div>
+          <div>
             <dt>变形器</dt>
             <dd>{stats.deformers}</dd>
           </div>

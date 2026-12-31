@@ -631,3 +631,39 @@ describe('CharacterModelRuntime 遮挡蒙版（E-25）', () => {
     runtime.destroy();
   });
 });
+
+
+describe('CharacterModelRuntime 图层组（E-26）', () => {
+  it('按图层组层级展平绘制深度，组透明度与网格透明度逐级相乘', async () => {
+    const base = createDocument();
+    const document: CharacterModelDocument = createDocument({
+      layerGroups: [
+        { id: 'g_root', parent: null, zIndex: 100, opacity: 0.5 },
+        { id: 'g_sub', parent: 'g_root', zIndex: 0, opacity: 0.5 },
+      ],
+      artMeshes: base.artMeshes.map((mesh) =>
+        mesh.id === 'back_mesh'
+          ? { ...mesh, zIndex: 1, group: 'g_sub' }
+          : { ...mesh, zIndex: 5, group: 'g_root' },
+      ),
+    });
+    const fake = createFakeScene();
+    const runtime = await CharacterModelRuntime.create({
+      scene: fake.scene,
+      document,
+      images: { face: 'data:image/png;base64,AAAA' },
+      imageLoader: fakeImageLoader(),
+    });
+    // g_root 内部：g_sub(z0) 先于 body(z5)，因此 back_mesh 深度 0、body 深度 1
+    expect(fake.meshes).toHaveLength(2);
+    expect(fake.meshes[0]?.depth).toBe(0);
+    expect(fake.meshes[1]?.depth).toBe(1);
+    expect(fake.meshes[0]?.alpha).toBeCloseTo(0.25);
+    expect(fake.meshes[1]?.alpha).toBeCloseTo(0.4);
+
+    runtime.setAlpha(0.5);
+    expect(fake.meshes[0]?.alpha).toBeCloseTo(0.125);
+    expect(fake.meshes[1]?.alpha).toBeCloseTo(0.2);
+    runtime.destroy();
+  });
+});

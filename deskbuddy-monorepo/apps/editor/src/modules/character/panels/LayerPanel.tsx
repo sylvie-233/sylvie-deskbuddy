@@ -4,13 +4,17 @@ import { useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { CharacterArtMesh } from '@deskbuddy/types';
 import {
+  addLayerGroup,
   addLayerWithAutoMesh,
   deleteLayer,
+  deleteLayerGroup,
   estimateDataUrlBytes,
   formatImageBytesLabel,
   getLayerDrawOrder,
+  getLayerGroups,
   moveLayerInDrawOrder,
   renameLayer,
+  updateLayerGroup,
   updateLayerMeta,
   type AutoMeshSettings,
 } from '../../../lib';
@@ -56,6 +60,7 @@ export default function LayerPanel() {
   const [rename, setRename] = useState<{ imageName: string; value: string } | null>(null);
 
   const order = useMemo(() => getLayerDrawOrder(model), [model]);
+  const layerGroups = useMemo(() => getLayerGroups(document), [document]);
   const imageMap = useMemo(
     () => new Map(model.images.map((image) => [image.name, image])),
     [model.images],
@@ -195,6 +200,54 @@ export default function LayerPanel() {
     }
     updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
     setStatusMessage(`图层已重命名为「${pending.value.trim()}」`);
+  };
+
+  const applyGroupPatch = (
+    groupId: string,
+    patch: Parameters<typeof updateLayerGroup>[2],
+    message: string,
+    history = true,
+  ) => {
+    const current = useEditorStore.getState().project.characterModel;
+    const result = updateLayerGroup(current, groupId, patch);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    useEditorStore.getState().updateProject((state) => ({ ...state, characterModel: result.project }), {
+      history,
+    });
+    if (history) setStatusMessage(message);
+  };
+
+  const handleAddGroup = () => {
+    const current = useEditorStore.getState().project.characterModel;
+    const result = addLayerGroup(current);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+    setStatusMessage('已新建图层组：可在 ArtMesh 属性中把网格归入组内，组透明度与层级随后生效');
+  };
+
+  const handleDeleteGroup = (groupId: string, name: string) => {
+    const current = useEditorStore.getState().project.characterModel;
+    const members = current.document.artMeshes.filter((mesh) => mesh.group === groupId).length;
+    if (
+      !window.confirm(
+        `删除图层组「${name}」？组内 ${members} 个 ArtMesh 与子图层组将上移到其父级，不会删除网格。`,
+      )
+    ) {
+      return;
+    }
+    const result = deleteLayerGroup(current, groupId);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+    setStatusMessage(`已删除图层组「${name}」并上移子节点`);
   };
 
   const handleDeleteLayer = (imageName: string) => {
@@ -441,6 +494,132 @@ export default function LayerPanel() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </div>
+
+      <div className="char-card" aria-label="图层组">
+        <div className="char-card__head">
+          <h3 className="char-card__title">图层组 ({layerGroups.length})</h3>
+          <button type="button" className="btn btn-xs" onClick={handleAddGroup}>
+            新建图层组
+          </button>
+        </div>
+        <p className="char-hint">
+          图层组提供父子渲染层级：同层按 zIndex 排序，组透明度与子组/网格透明度逐级相乘；组可嵌套，删除组不会删除网格。
+        </p>
+        {layerGroups.length === 0 ? (
+          <p className="char-muted">尚未创建图层组。新建后可在 ArtMesh 属性的「图层组」下拉中归入。</p>
+        ) : (
+          <ul className="char-list">
+            {[...layerGroups]
+              .sort((left, right) => right.zIndex - left.zIndex || left.id.localeCompare(right.id))
+              .map((group) => {
+                const displayName = group.name || group.id;
+                const parentOptions = layerGroups.filter((item) => item.id !== group.id);
+                return (
+                  <li key={group.id} className="char-list__item char-layer-item">
+                    <div className="char-layer-item__main">
+                      <div className="char-list__body">
+                        <div className="char-field-grid">
+                          <label className="char-field">
+                            <span className="char-field__label">名称 / id</span>
+                            <input
+                              className="input"
+                              value={displayName}
+                              readOnly
+                              title={group.id}
+                              onDoubleClick={() => {
+                                const next = window.prompt('图层组名称', displayName);
+                                if (next === null) return;
+                                applyGroupPatch(group.id, { name: next }, `图层组已重命名为「${next.trim() || group.id}」`);
+                              }}
+                            />
+                          </label>
+                          <label className="char-field">
+                            <span className="char-field__label">父图层组</span>
+                            <select
+                              className="select"
+                              value={group.parent ?? ''}
+                              onChange={(event) =>
+                                applyGroupPatch(
+                                  group.id,
+                                  { parent: event.target.value === '' ? null : event.target.value },
+                                  `已更新图层组「${displayName}」的父级`,
+                                )
+                              }
+                            >
+                              <option value="">无（顶层）</option>
+                              {parentOptions.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.name || item.id}
+                                </option>
+                              ))}
+                              {group.parent && !layerGroups.some((item) => item.id === group.parent) ? (
+                                <option value={group.parent}>{group.parent}（缺失）</option>
+                              ) : null}
+                            </select>
+                          </label>
+                        </div>
+                        <div className="char-field-grid">
+                          <label className="char-field">
+                            <span className="char-field__label">
+                              组透明度{' '}
+                              <span className="char-field__value">{Math.round(group.opacity * 100)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              value={group.opacity}
+                              onPointerDown={beginHistoryTransaction}
+                              onPointerUp={endHistoryTransaction}
+                              onBlur={endHistoryTransaction}
+                              onChange={(event) =>
+                                applyGroupPatch(
+                                  group.id,
+                                  { opacity: Number(event.target.value) },
+                                  '',
+                                  false,
+                                )
+                              }
+                            />
+                          </label>
+                          <label className="char-field">
+                            <span className="char-field__label">组排序 zIndex</span>
+                            <input
+                              className="input"
+                              type="number"
+                              step={1}
+                              value={group.zIndex}
+                              onFocus={beginHistoryTransaction}
+                              onBlur={endHistoryTransaction}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isInteger(value)) return;
+                                applyGroupPatch(group.id, { zIndex: value }, '', false);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      <div className="char-layer-item__actions">
+                        <span className="char-tag">
+                          {document.artMeshes.filter((mesh) => mesh.group === group.id).length} 网格
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-danger-text"
+                          onClick={() => handleDeleteGroup(group.id, displayName)}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
           </ul>
         )}
       </div>

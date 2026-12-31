@@ -55,7 +55,7 @@ function withMask(project: CharacterModelProject): CharacterModelProject {
 describe('遮挡蒙版操作（E-25）', () => {
   it('设置/取消遮罩标记：设为遮罩时清除自身遮罩，被引用时拒绝取消', () => {
     const demo = loadDemoProject();
-    expect(demo.document.formatVersion).toBe('1.1.0');
+    expect(demo.document.formatVersion).toBe('1.2.0');
     const marked = setMeshIsMask(demo, 'mouth_mesh', true);
     expect(marked.ok).toBe(true);
     expect(projectOf(marked).document.artMeshes.find((m) => m.id === 'mouth_mesh')?.isMask).toBe(true);
@@ -131,7 +131,7 @@ describe('遮挡蒙版操作（E-25）', () => {
     ).toBeUndefined();
   });
 
-  it('校验问题定位到 mask 引用路径，导出/导入保留遮罩并写出版本 1.1.0', () => {
+  it('校验问题定位到 mask 引用路径，导出/导入保留遮罩并写出版本 1.2.0', () => {
     const demo = withMask(loadDemoProject());
     const valid = validateCharacterModelProject(demo);
     expect(valid.filter((issue) => issue.severity === 'error')).toEqual([]);
@@ -152,7 +152,7 @@ describe('遮挡蒙版操作（E-25）', () => {
       formatVersion: string;
       artMeshes: { id: string; isMask?: boolean; mask?: { meshId: string } | null }[];
     };
-    expect(exported.formatVersion).toBe('1.1.0');
+    expect(exported.formatVersion).toBe('1.2.0');
     expect(exported.artMeshes.find((m) => m.id === 'mouth_mesh')?.isMask).toBe(true);
     expect(exported.artMeshes.find((m) => m.id === 'face_mesh')?.mask).toEqual({
       meshId: 'mouth_mesh',

@@ -9,9 +9,11 @@ import {
   findDefaultKeyformIndexForTarget,
   findLayerDataUrl,
   findMaskReferencingMeshes,
+  getLayerGroups,
   getMaskMeshes,
   regenerateAutoMesh,
   renameArtMesh,
+  setMeshGroup,
   setMeshIsMask,
   setMeshMask,
   validateMeshTopology,
@@ -83,6 +85,7 @@ export default function MeshPropertiesCard() {
   if (!mesh) return null;
 
   const locked = model.meta.layers[mesh.image]?.locked === true;
+  const layerGroups = getLayerGroups(document);
   const maskOwners = mesh.isMask === true ? findMaskReferencingMeshes(document, mesh.id) : [];
   const maskTargets = getMaskMeshes(document).filter((item) => item.id !== mesh.id);
   const maskMissing =
@@ -104,6 +107,21 @@ export default function MeshPropertiesCard() {
     activeKeyform.index < keyformCount
       ? activeKeyform.index
       : null;
+
+  const handleGroupChange = (value: string) => {
+    const current = useEditorStore.getState().project.characterModel;
+    const result = setMeshGroup(current, mesh.id, value === '' ? null : value);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+    setStatusMessage(
+      value === ''
+        ? `已将「${mesh.name || mesh.id}」移出图层组`
+        : `已归入图层组「${layerGroups.find((group) => group.id === value)?.name || value}」`,
+    );
+  };
 
   const handleKeyformTargetChange = (value: string) => {
     if (value === '') {
@@ -481,6 +499,27 @@ export default function MeshPropertiesCard() {
                   {item.label}
                 </option>
               ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="char-field-grid" aria-label="图层组归属">
+          <label className="char-field">
+            <span className="char-field__label">图层组</span>
+            <select
+              className="select"
+              value={mesh.group ?? ''}
+              onChange={(event) => handleGroupChange(event.target.value)}
+            >
+              <option value="">无（根层级）</option>
+              {layerGroups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name || group.id}（不透明度 {Math.round(group.opacity * 100)}%）
+                </option>
+              ))}
+              {mesh.group && !layerGroups.some((group) => group.id === mesh.group) ? (
+                <option value={mesh.group}>{mesh.group}（缺失）</option>
+              ) : null}
             </select>
           </label>
         </div>

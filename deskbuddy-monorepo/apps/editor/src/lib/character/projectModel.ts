@@ -8,6 +8,7 @@ import type {
   CharacterDeformer,
   CharacterExpression,
   CharacterImageAsset,
+  CharacterLayerGroup,
   CharacterModelDocument,
   CharacterMotion,
   CharacterParameterDef,
@@ -74,6 +75,11 @@ export interface CharacterModelProjectStats {
   tracks: number;
   expressions: number;
   physics: number;
+  layerGroups: number;
+  /** 预估绘制调用次数（非遮罩 ArtMesh 数） */
+  drawCalls: number;
+  /** 使用遮挡蒙版裁剪的 ArtMesh 数 */
+  clippedMeshes: number;
   estimatedImageBytes: number;
 }
 
@@ -287,7 +293,7 @@ export function normalizeCharacterModelProject(raw: unknown): CharacterModelProj
     typeof documentRaw.name === 'string' && documentRaw.name.trim().length > 0
       ? documentRaw.name
       : '未命名角色';
-  // 1.x 小版本向后兼容：编辑器内统一升级到当前写出版本（1.1：遮罩字段默认缺省）
+  // 1.x 小版本向后兼容：编辑器内统一升级到当前写出版本（1.2：遮罩/图层组字段默认缺省）
   const formatVersion = CHARACTER_MODEL_FORMAT_VERSION;
 
   const document: CharacterModelDocument = {
@@ -301,6 +307,9 @@ export function normalizeCharacterModelProject(raw: unknown): CharacterModelProj
       : [],
     deformers: Array.isArray(documentRaw.deformers) ? (documentRaw.deformers as CharacterDeformer[]) : [],
     artMeshes: Array.isArray(documentRaw.artMeshes) ? (documentRaw.artMeshes as CharacterArtMesh[]) : [],
+    ...(Array.isArray(documentRaw.layerGroups)
+      ? { layerGroups: documentRaw.layerGroups as CharacterLayerGroup[] }
+      : {}),
     expressions: Array.isArray(documentRaw.expressions)
       ? (documentRaw.expressions as CharacterExpression[])
       : [],
@@ -362,6 +371,13 @@ export function summarizeCharacterModel(project: CharacterModelProject): Charact
   for (const motion of doc.motions) tracks += motion.tracks?.length ?? 0;
   let estimatedImageBytes = 0;
   for (const image of project.images) estimatedImageBytes += estimateDataUrlBytes(image.dataUrl);
+  let drawCalls = 0;
+  let clippedMeshes = 0;
+  for (const mesh of doc.artMeshes) {
+    if (mesh.isMask === true) continue;
+    drawCalls += 1;
+    if (mesh.mask) clippedMeshes += 1;
+  }
   return {
     images: doc.images?.length ?? 0,
     referencedImages: referenced.size,
@@ -376,6 +392,9 @@ export function summarizeCharacterModel(project: CharacterModelProject): Charact
     tracks,
     expressions: doc.expressions.length,
     physics: doc.physics.length,
+    layerGroups: doc.layerGroups?.length ?? 0,
+    drawCalls,
+    clippedMeshes,
     estimatedImageBytes,
   };
 }

@@ -14,7 +14,7 @@ import type {
 export const EDITOR_FORMAT_VERSION = '1.0.0';
 
 /** 角色模型 model.json 当前写出的格式版本（1.1 引入遮罩 isMask/mask，向后兼容 1.0） */
-export const CHARACTER_MODEL_FORMAT_VERSION = '1.1.0';
+export const CHARACTER_MODEL_FORMAT_VERSION = '1.2.0';
 
 /** 图集位图文件名（与 EXPORT_PATHS.atlasJson 同目录同名基础前缀） */
 export const ATLAS_IMAGE_NAME = 'atlas.png';

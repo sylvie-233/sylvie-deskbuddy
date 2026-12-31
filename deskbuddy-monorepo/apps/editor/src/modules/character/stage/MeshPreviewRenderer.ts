@@ -339,7 +339,7 @@ export class MeshPreviewRenderer {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexData, gl.DYNAMIC_DRAW);
 
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.uniform1f(gl.getUniformLocation(texturedProgram, 'uOpacity'), mesh.opacity);
+      gl.uniform1f(gl.getUniformLocation(texturedProgram, 'uOpacity'), mesh.opacity * compiledMesh.groupOpacity);
       this.applyBlendMode(gl, mesh.blendMode);
       gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
     }

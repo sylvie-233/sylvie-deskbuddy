@@ -105,7 +105,7 @@ function makeProject(): CharacterModelProject {
 describe('character project model (E-01)', () => {
   it('创建空模型工程并带有默认画布与导出格式版本', () => {
     const project = createEmptyCharacterModelProject();
-    expect(project.document.formatVersion).toBe('1.1.0');
+    expect(project.document.formatVersion).toBe('1.2.0');
     expect(project.document.canvas).toEqual({ width: 300, height: 340, originX: 150, originY: 177 });
     expect(project.document.artMeshes).toEqual([]);
     expect(project.meta.layers).toEqual({});
@@ -126,7 +126,7 @@ describe('character project model (E-01)', () => {
       document: { modelId: 'mini', name: '最小模型' },
     });
     expect(normalized.document.modelId).toBe('mini');
-    expect(normalized.document.formatVersion).toBe('1.1.0');
+    expect(normalized.document.formatVersion).toBe('1.2.0');
     expect(normalized.document.canvas).toEqual({ width: 300, height: 340, originX: 150, originY: 177 });
     expect(normalized.document.defaults?.autoBlink).toBe(true);
     expect(normalized.images).toEqual([]);

@@ -1,6 +1,7 @@
 import type {
   CharacterArtMesh,
   CharacterDeformer,
+  CharacterLayerGroup,
   CharacterModelDocument,
   CharacterParameterDef,
   CharacterRotationDeformer,
@@ -21,6 +22,10 @@ export interface CompiledArtMesh {
   keyformGrid: CompiledKeyformGrid | null;
   /** 父变形器链（由内到外：最近父级 → 根）在 compiled.deformers 中的下标 */
   deformerChain: number[];
+  /** 最终渲染顺序下标（含图层组展开；0 最底层） */
+  renderOrder: number;
+  /** 图层组透明度链乘积（与 mesh.opacity 相乘；无分组为 1） */
+  groupOpacity: number;
 }
 
 export interface CompiledWarpDeformer {
@@ -50,9 +55,11 @@ export interface CompiledCharacterModel {
   parameterDefaults: Record<string, number>;
   deformers: CompiledDeformer[];
   deformerIndexById: Map<string, number>;
-  /** 按 zIndex 升序（同 zIndex 保持文档顺序） */
+  /** 最终渲染顺序（含图层组父子层级展开；无分组时按 zIndex 升序、同 zIndex 保持文档顺序） */
   meshes: CompiledArtMesh[];
   meshById: Map<string, CompiledArtMesh>;
+  /** 图层组（缺省为空数组） */
+  layerGroups: CharacterLayerGroup[];
 }
 
 export interface PoseBuffers {
@@ -156,11 +163,10 @@ export function compileCharacterModel(document: CharacterModelDocument): Compile
   });
   const deformers = document.deformers.map((deformer) => compileDeformer(deformer, deformerIndexById));
 
-  const ordered = document.artMeshes
-    .map((mesh, index) => ({ mesh, index }))
-    .sort((a, b) => a.mesh.zIndex - b.mesh.zIndex || a.index - b.index);
+  const layerGroups = document.layerGroups ?? [];
+  const ordered = orderArtMeshes(document.artMeshes, layerGroups);
 
-  const meshes: CompiledArtMesh[] = ordered.map(({ mesh }) => {
+  const meshes: CompiledArtMesh[] = ordered.map(({ mesh }, renderOrder) => {
     const hasBindings = (mesh.bindings?.length ?? 0) > 0;
     const keyforms = mesh.keyforms ?? [];
     const baseVertices = toFloat64(mesh.vertices);
@@ -181,6 +187,8 @@ export function compileCharacterModel(document: CharacterModelDocument): Compile
       keyformVertices,
       keyformGrid: hasBindings ? compileKeyformGrid(mesh.bindings ?? [], keyforms) : null,
       deformerChain,
+      renderOrder,
+      groupOpacity: resolveLayerGroupOpacity(mesh.group, layerGroups),
     };
   });
 
@@ -192,7 +200,135 @@ export function compileCharacterModel(document: CharacterModelDocument): Compile
     deformerIndexById,
     meshes,
     meshById: new Map(meshes.map((mesh) => [mesh.mesh.id, mesh])),
+    layerGroups,
   };
+}
+
+interface LayerOrderNode {
+  kind: 'group' | 'mesh';
+  zIndex: number;
+  order: number;
+  children: LayerOrderNode[];
+  entry?: { mesh: CharacterArtMesh; index: number };
+}
+
+/** 沿图层组父链计算组透明度乘积（缺省/无效组按 1；环防护） */
+export function resolveLayerGroupOpacity(
+  groupId: string | null | undefined,
+  layerGroups: readonly CharacterLayerGroup[],
+): number {
+  if (!groupId) return 1;
+  const byId = new Map(layerGroups.map((group) => [group.id, group]));
+  let opacity = 1;
+  let cursor: string | null | undefined = groupId;
+  const visited = new Set<string>();
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const group = byId.get(cursor);
+    if (!group) break;
+    const value = Number.isFinite(group.opacity) ? Math.max(0, Math.min(1, group.opacity)) : 1;
+    opacity *= value;
+    cursor = group.parent;
+  }
+  return opacity;
+}
+
+/**
+ * 按图层组父子层级展开 ArtMesh 渲染顺序：
+ * - 顶层容器包含顶层图层组与未分组网格，按 zIndex 升序；
+ * - 图层组内部包含子图层组与归属网格，按 zIndex 升序；
+ * - 同 zIndex 时图层组在前，再按声明顺序（组顺序、网格顺序）；
+ * - 先序展开到网格，得到从底到顶的绘制顺序。
+ */
+export function orderArtMeshes(
+  artMeshes: readonly CharacterArtMesh[],
+  layerGroups: readonly CharacterLayerGroup[],
+): { mesh: CharacterArtMesh; index: number }[] {
+  if (layerGroups.length === 0) {
+    return artMeshes
+      .map((mesh, index) => ({ mesh, index }))
+      .sort((a, b) => a.mesh.zIndex - b.mesh.zIndex || a.index - b.index);
+  }
+  const groupById = new Map(layerGroups.map((group) => [group.id, group]));
+  // 计算有效父组（缺省/不存在/自身/成环 → 顶层）
+  const parentById = new Map<string, string | null>();
+  for (const group of layerGroups) {
+    let parent: string | null =
+      group.parent && groupById.has(group.parent) && group.parent !== group.id ? group.parent : null;
+    if (parent) {
+      const visited = new Set<string>([group.id]);
+      let cursor: string | null = parent;
+      while (cursor) {
+        if (visited.has(cursor)) {
+          parent = null;
+          break;
+        }
+        visited.add(cursor);
+        const next = groupById.get(cursor);
+        cursor = next && next.parent && groupById.has(next.parent) && next.parent !== next.id ? next.parent : null;
+      }
+    }
+    parentById.set(group.id, parent);
+  }
+
+  const groupNodes = new Map<string, LayerOrderNode>();
+  const rootNodes: LayerOrderNode[] = [];
+  layerGroups.forEach((group, index) => {
+    groupNodes.set(group.id, {
+      kind: 'group',
+      zIndex: group.zIndex,
+      order: index,
+      children: [],
+    });
+  });
+  layerGroups.forEach((group) => {
+    const node = groupNodes.get(group.id);
+    if (!node) return;
+    const parentId = parentById.get(group.id) ?? null;
+    const parentNode = parentId ? groupNodes.get(parentId) : undefined;
+    if (parentNode) parentNode.children.push(node);
+    else rootNodes.push(node);
+  });
+  artMeshes.forEach((mesh, index) => {
+    const node: LayerOrderNode = {
+      kind: 'mesh',
+      zIndex: mesh.zIndex,
+      order: layerGroups.length + index,
+      children: [],
+      entry: { mesh, index },
+    };
+    const groupNode = mesh.group ? groupNodes.get(mesh.group) : undefined;
+    if (groupNode) groupNode.children.push(node);
+    else rootNodes.push(node);
+  });
+
+  const compare = (left: LayerOrderNode, right: LayerOrderNode): number =>
+    left.zIndex - right.zIndex || left.order - right.order;
+  const ordered: { mesh: CharacterArtMesh; index: number }[] = [];
+  const seen = new Set<number>();
+  const visit = (nodes: LayerOrderNode[]): void => {
+    nodes.sort(compare);
+    for (const node of nodes) {
+      if (node.kind === 'mesh') {
+        if (node.entry && !seen.has(node.entry.index)) {
+          seen.add(node.entry.index);
+          ordered.push(node.entry);
+        }
+      } else {
+        visit(node.children);
+      }
+    }
+  };
+  visit(rootNodes);
+  // 兜底：异常数据（未挂接节点）也不丢网格
+  if (ordered.length < artMeshes.length) {
+    const rest = artMeshes
+      .map((mesh, index) => ({ mesh, index }))
+      .filter((item) => !seen.has(item.index))
+      .sort((a, b) => a.mesh.zIndex - b.mesh.zIndex || a.index - b.index);
+    ordered.push(...rest);
+  }
+  return ordered;
 }
 
 export function createPoseBuffers(compiled: CompiledCharacterModel): PoseBuffers {

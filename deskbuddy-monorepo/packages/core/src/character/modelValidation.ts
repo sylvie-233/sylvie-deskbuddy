@@ -666,6 +666,87 @@ function validateDeformers(
 }
 
 // ─────────────────────────────────────────────────────────────
+// 图层组（formatVersion 1.2+）
+// ─────────────────────────────────────────────────────────────
+
+function validateLayerGroups(raw: unknown, ctx: ValidationContext): Set<string> | null {
+  if (raw === undefined) return null;
+  const path = 'layerGroups';
+  if (!Array.isArray(raw)) {
+    err(ctx, path, 'layerGroups 必须是数组');
+    return null;
+  }
+  if (raw.length > LIMITS.maxLayerGroups) {
+    err(ctx, path, `图层组数量 ${raw.length} 超过上限 ${LIMITS.maxLayerGroups}`);
+  }
+  const ids = new Set<string>();
+  const refs: { id: string; parent: unknown; path: string }[] = [];
+  raw.forEach((item, index) => {
+    const itemPath = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      err(ctx, itemPath, '图层组必须是对象');
+      return;
+    }
+    checkUnknownKeys(item, ['id', 'name', 'parent', 'zIndex', 'opacity'], itemPath, ctx);
+    const id = checkId(item.id, `${itemPath}.id`, ctx, '图层组 id');
+    if (id) {
+      if (ids.has(id)) err(ctx, `${itemPath}.id`, `重复的图层组 id「${id}」`);
+      ids.add(id);
+      refs.push({ id, parent: item.parent, path: itemPath });
+    }
+    if (item.name !== undefined && !isNonEmptyString(item.name)) {
+      err(ctx, `${itemPath}.name`, 'name 必须是非空字符串');
+    }
+    if (item.parent !== null && typeof item.parent !== 'string') {
+      err(ctx, `${itemPath}.parent`, 'parent 必须是图层组 id 或 null');
+    }
+    if (
+      !Number.isInteger(item.zIndex) ||
+      (item.zIndex as number) < -1000 ||
+      (item.zIndex as number) > 1000
+    ) {
+      err(ctx, `${itemPath}.zIndex`, 'zIndex 必须是 [-1000, 1000] 内的整数');
+    }
+    checkFiniteRange(item.opacity, 0, 1, `${itemPath}.opacity`, ctx, 'opacity');
+  });
+
+  for (const ref of refs) {
+    if (typeof ref.parent !== 'string') continue;
+    if (ref.parent === ref.id) {
+      err(ctx, `${ref.path}.parent`, '图层组不能以自身为父级');
+    } else if (!ids.has(ref.parent)) {
+      err(ctx, `${ref.path}.parent`, `引用了不存在的图层组「${ref.parent}」`);
+    }
+  }
+  const parentById = new Map<string, string | null>();
+  for (const ref of refs) {
+    parentById.set(ref.id, typeof ref.parent === 'string' ? ref.parent : null);
+  }
+  for (const ref of refs) {
+    let depth = 0;
+    let cursor: string | null | undefined = ref.id;
+    const visited = new Set<string>();
+    while (cursor) {
+      if (visited.has(cursor)) {
+        err(ctx, `${ref.path}.parent`, '图层组父子关系成环');
+        depth = -1;
+        break;
+      }
+      visited.add(cursor);
+      const parent = parentById.get(cursor);
+      if (!parent) break;
+      if (!ids.has(parent)) break;
+      depth += 1;
+      cursor = parent;
+    }
+    if (depth > LIMITS.maxLayerGroupDepth) {
+      err(ctx, `${ref.path}.parent`, `图层组层级深度 ${depth} 超过上限 ${LIMITS.maxLayerGroupDepth}`);
+    }
+  }
+  return ids;
+}
+
+// ─────────────────────────────────────────────────────────────
 // ArtMesh
 // ─────────────────────────────────────────────────────────────
 
@@ -675,6 +756,7 @@ function validateArtMeshes(
   params: Map<string, CharacterParameterDef>,
   imageNames: Set<string>,
   deformerIds: Set<string> | null,
+  groupIds: Set<string> | null,
   stats: { vertices: number; triangles: number },
 ): void {
   const path = 'artMeshes';
@@ -717,6 +799,7 @@ function validateArtMeshes(
         'keyforms',
         'isMask',
         'mask',
+        'group',
       ],
       itemPath,
       ctx,
@@ -745,6 +828,14 @@ function validateArtMeshes(
       err(ctx, `${itemPath}.parent`, 'parent 必须是变形器 id 或 null');
     } else if (deformerIds && !deformerIds.has(item.parent)) {
       err(ctx, `${itemPath}.parent`, `引用了不存在的变形器「${item.parent}」`);
+    }
+
+    if (item.group !== undefined && item.group !== null) {
+      if (typeof item.group !== 'string') {
+        err(ctx, `${itemPath}.group`, 'group 必须是图层组 id 或 null');
+      } else if (!groupIds || !groupIds.has(item.group)) {
+        err(ctx, `${itemPath}.group`, `引用了不存在的图层组「${item.group}」`);
+      }
     }
 
     if (item.isMask !== undefined && typeof item.isMask !== 'boolean') {
@@ -1444,6 +1535,7 @@ export function validateCharacterModel(raw: unknown): ValidationResult<Character
       'parameters',
       'deformers',
       'artMeshes',
+      'layerGroups',
       'expressions',
       'motions',
       'physics',
@@ -1472,8 +1564,9 @@ export function validateCharacterModel(raw: unknown): ValidationResult<Character
   const params = validateParameters(raw.parameters, ctx);
   const deformerStats = { controlPoints: 0 };
   const deformerIds = validateDeformers(raw.deformers, ctx, params, deformerStats);
+  const layerGroupIds = validateLayerGroups(raw.layerGroups, ctx);
   const meshStats = { vertices: 0, triangles: 0 };
-  validateArtMeshes(raw.artMeshes, ctx, params, imageNames, deformerIds, meshStats);
+  validateArtMeshes(raw.artMeshes, ctx, params, imageNames, deformerIds, layerGroupIds, meshStats);
   const expressionIds = validateExpressions(raw.expressions, ctx, params);
   const motionResult = validateMotions(raw.motions, ctx, params, expressionIds);
   validatePhysics(raw.physics, ctx, params, motionResult.trackParamPaths);

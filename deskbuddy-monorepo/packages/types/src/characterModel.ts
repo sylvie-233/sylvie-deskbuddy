@@ -45,6 +45,22 @@ export interface CharacterArtMeshKeyform {
 
 export type CharacterBlendMode = 'normal' | 'add' | 'multiply' | 'screen';
 
+/**
+ * 图层组（formatVersion 1.2+）：父子渲染层级节点。
+ * 同一容器内的子图层组与 ArtMesh 按 zIndex 升序渲染（同 zIndex 时图层组在前、保持声明顺序），
+ * 组的 opacity 与子节点透明度逐级相乘；ArtMesh 通过 group 字段归属图层组。
+ */
+export interface CharacterLayerGroup {
+  id: string;
+  name?: string;
+  /** 父图层组 id；null 表示顶层 */
+  parent: string | null;
+  /** 组内同级排序（与 ArtMesh zIndex 同一语义，范围 [-1000, 1000]） */
+  zIndex: number;
+  /** 组透明度 0..1，与子网格/子组透明度相乘 */
+  opacity: number;
+}
+
 /** 裁剪遮罩引用：使用 isMask 网格的几何区域裁剪当前 ArtMesh */
 export interface CharacterArtMeshMask {
   /** 遮罩 ArtMesh 的 id（目标网格必须声明 isMask: true） */
@@ -71,6 +87,8 @@ export interface CharacterArtMesh {
   isMask?: boolean;
   /** 遮罩引用：使用 isMask 网格裁剪本网格；null/缺省表示不裁剪（formatVersion 1.1+） */
   mask?: CharacterArtMeshMask | null;
+  /** 所属图层组 id；null/缺省表示直接位于根层级（formatVersion 1.2+） */
+  group?: string | null;
 }
 
 export interface CharacterDeformerBase {
@@ -217,6 +235,8 @@ export interface CharacterModelDocument {
   parameters: CharacterParameterDef[];
   deformers: CharacterDeformer[];
   artMeshes: CharacterArtMesh[];
+  /** 图层组列表（formatVersion 1.2+；旧文档缺省视为无分组） */
+  layerGroups?: CharacterLayerGroup[];
   expressions: CharacterExpression[];
   motions: CharacterMotion[];
   physics: CharacterPhysicsEntry[];

@@ -120,7 +120,7 @@ describe('模型包导入（与桌面示例模型互导）', () => {
     const result = parseModelPackageFiles(readDemoFiles());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.formatVersion).toBe('1.1.0');
+    expect(result.formatVersion).toBe('1.2.0');
     expect(result.model.document.modelId).toBe('demo');
     expect(result.model.images.map((image) => image.name).sort()).toEqual([
       'body',

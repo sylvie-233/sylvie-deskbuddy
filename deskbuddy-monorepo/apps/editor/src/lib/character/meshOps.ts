@@ -9,6 +9,7 @@ import type {
   CharacterBlendMode,
   CharacterCanvas,
   CharacterImageAsset,
+  CharacterLayerGroup,
   CharacterModelDocument,
 } from '@deskbuddy/types';
 import { CHARACTER_ID_PATTERN, CHARACTER_MODEL_FORMAT_VERSION, CHARACTER_MODEL_LIMITS } from '@deskbuddy/core';
@@ -1036,7 +1037,7 @@ export function deleteArtMesh(project: CharacterModelProject, meshId: string): M
 /* ------------------------------------------------------------------ */
 
 function touchMaskFormatVersion(document: CharacterModelDocument): void {
-  // 使用遮罩字段时文档至少为 1.1.0（当前写出版本）
+  // 使用扩展字段（遮罩/图层组）时文档升级到当前写出版本（1.2.0）
   document.formatVersion = CHARACTER_MODEL_FORMAT_VERSION;
 }
 
@@ -1185,6 +1186,163 @@ export function renameArtMesh(
     project: next,
     mesh: next.document.artMeshes.find((mesh) => mesh.id === trimmed),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 图层组（E-26 / formatVersion 1.2）                                   */
+/* ------------------------------------------------------------------ */
+
+/** 读取文档图层组列表（缺省返回空数组） */
+export function getLayerGroups(document: CharacterModelDocument): CharacterLayerGroup[] {
+  return document.layerGroups ?? [];
+}
+
+/** 图层组是否可作为 parentId 的父级（存在、非自身、且不会成环） */
+function canUseGroupParent(
+  groups: readonly CharacterLayerGroup[],
+  groupId: string | null,
+  parentId: string | null,
+): boolean {
+  if (parentId === null) return true;
+  if (parentId === groupId) return false;
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  if (!byId.has(parentId)) return false;
+  if (groupId === null) return true;
+  let cursor: string | null = parentId;
+  const visited = new Set<string>();
+  while (cursor) {
+    if (cursor === groupId) return false;
+    if (visited.has(cursor)) return false;
+    visited.add(cursor);
+    cursor = byId.get(cursor)?.parent ?? null;
+  }
+  return true;
+}
+
+/** 新建图层组（默认透明度 1、顶层、zIndex 排在现有图层组之上） */
+export function addLayerGroup(
+  project: CharacterModelProject,
+  input: {
+    name?: string;
+    parent?: string | null;
+    zIndex?: number;
+    opacity?: number;
+  } = {},
+): MeshOpResult {
+  const groups = getLayerGroups(project.document);
+  if (groups.length >= CHARACTER_MODEL_LIMITS.maxLayerGroups) {
+    return { ok: false, error: `图层组数量已达上限 ${CHARACTER_MODEL_LIMITS.maxLayerGroups}` };
+  }
+  const parent = input.parent ?? null;
+  if (parent !== null && !canUseGroupParent(groups, null, parent)) {
+    return { ok: false, error: `父图层组「${parent}」不存在` };
+  }
+  const maxZ = groups.reduce(
+    (max, group) => (Number.isFinite(group.zIndex) && group.zIndex > max ? group.zIndex : max),
+    -1,
+  );
+  const zIndex = input.zIndex ?? Math.min(1000, maxZ + 1);
+  if (!Number.isInteger(zIndex) || zIndex < -1000 || zIndex > 1000) {
+    return { ok: false, error: '图层组 zIndex 必须是 [-1000, 1000] 内的整数' };
+  }
+  const opacity = input.opacity ?? 1;
+  if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+    return { ok: false, error: '图层组透明度必须在 0..1 之间' };
+  }
+  const usedIds = new Set(groups.map((group) => group.id));
+  const id = createUniqueModelId('group', usedIds, 'group');
+  const name = input.name?.trim() || `图层组 ${groups.length + 1}`;
+  const next = cloneCharacterModelProject(project);
+  const nextGroups = next.document.layerGroups ?? [];
+  nextGroups.push({ id, name, parent, zIndex, opacity });
+  next.document.layerGroups = nextGroups;
+  touchMaskFormatVersion(next.document);
+  return { ok: true, project: next };
+}
+
+/** 更新图层组属性（名称/父级/排序/透明度）；拒绝成环与非法范围 */
+export function updateLayerGroup(
+  project: CharacterModelProject,
+  groupId: string,
+  patch: Partial<Pick<CharacterLayerGroup, 'name' | 'parent' | 'zIndex' | 'opacity'>>,
+): MeshOpResult {
+  const groups = getLayerGroups(project.document);
+  const source = groups.find((group) => group.id === groupId);
+  if (!source) return { ok: false, error: `图层组「${groupId}」不存在` };
+  if (patch.parent !== undefined && !canUseGroupParent(groups, groupId, patch.parent)) {
+    return { ok: false, error: '父图层组无效：不存在、为自身或会形成循环' };
+  }
+  if (
+    patch.zIndex !== undefined &&
+    (!Number.isInteger(patch.zIndex) || patch.zIndex < -1000 || patch.zIndex > 1000)
+  ) {
+    return { ok: false, error: '图层组 zIndex 必须是 [-1000, 1000] 内的整数' };
+  }
+  if (
+    patch.opacity !== undefined &&
+    (!Number.isFinite(patch.opacity) || patch.opacity < 0 || patch.opacity > 1)
+  ) {
+    return { ok: false, error: '图层组透明度必须在 0..1 之间' };
+  }
+  const next = cloneCharacterModelProject(project);
+  const target = (next.document.layerGroups ?? []).find((group) => group.id === groupId);
+  if (!target) return { ok: false, error: `图层组「${groupId}」不存在` };
+  if (patch.parent !== undefined) target.parent = patch.parent;
+  if (patch.zIndex !== undefined) target.zIndex = patch.zIndex;
+  if (patch.opacity !== undefined) target.opacity = patch.opacity;
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (trimmed.length > 0) target.name = trimmed;
+    else delete target.name;
+  }
+  touchMaskFormatVersion(next.document);
+  return { ok: true, project: next };
+}
+
+/** 删除图层组：子图层组与归属网格上移到其父组，不删除任何 ArtMesh */
+export function deleteLayerGroup(project: CharacterModelProject, groupId: string): MeshOpResult {
+  const groups = getLayerGroups(project.document);
+  const source = groups.find((group) => group.id === groupId);
+  if (!source) return { ok: false, error: `图层组「${groupId}」不存在` };
+  const parentId = source.parent && groups.some((group) => group.id === source.parent) ? source.parent : null;
+  const next = cloneCharacterModelProject(project);
+  const nextGroups = next.document.layerGroups ?? [];
+  for (const group of nextGroups) {
+    if (group.parent === groupId) group.parent = parentId;
+  }
+  next.document.layerGroups = nextGroups.filter((group) => group.id !== groupId);
+  for (const mesh of next.document.artMeshes) {
+    if (mesh.group === groupId) {
+      if (parentId) mesh.group = parentId;
+      else delete mesh.group;
+    }
+  }
+  touchMaskFormatVersion(next.document);
+  return { ok: true, project: next };
+}
+
+/** 设置 ArtMesh 所属图层组（null 清除归属） */
+export function setMeshGroup(
+  project: CharacterModelProject,
+  meshId: string,
+  groupId: string | null,
+): MeshOpResult {
+  const source = project.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!source) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  if (groupId !== null && groupId.length > 0 && !getLayerGroups(project.document).some((group) => group.id === groupId)) {
+    return { ok: false, error: `图层组「${groupId}」不存在` };
+  }
+  const normalized = groupId && groupId.length > 0 ? groupId : null;
+  if ((source.group ?? null) === normalized) {
+    return { ok: true, project: cloneCharacterModelProject(project), mesh: source };
+  }
+  const next = cloneCharacterModelProject(project);
+  const target = next.document.artMeshes.find((mesh) => mesh.id === meshId);
+  if (!target) return { ok: false, error: `ArtMesh「${meshId}」不存在` };
+  if (normalized) target.group = normalized;
+  else delete target.group;
+  touchMaskFormatVersion(next.document);
+  return { ok: true, project: next, mesh: target };
 }
 
 /** 读取图层图片的内嵌 dataUrl */

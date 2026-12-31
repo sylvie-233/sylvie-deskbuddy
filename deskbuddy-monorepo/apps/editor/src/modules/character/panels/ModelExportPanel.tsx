@@ -418,6 +418,12 @@ export default function ModelExportPanel() {
             </dd>
           </div>
           <div>
+            <dt>图层组 / 绘制调用 / 蒙版裁剪</dt>
+            <dd>
+              {stats.layerGroups} / {stats.drawCalls} / {stats.clippedMeshes}
+            </dd>
+          </div>
+          <div>
             <dt>关键形 / 动作 / 轨道</dt>
             <dd>
               {stats.keyforms} / {stats.motions} / {stats.tracks}

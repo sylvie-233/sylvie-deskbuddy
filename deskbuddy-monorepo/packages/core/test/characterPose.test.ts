@@ -535,3 +535,55 @@ describe('变形器映射链与逆映射', () => {
     expectPoint(inverted!, 15, -8, 1e-4);
   });
 });
+
+
+describe('图层组渲染顺序与组透明度（E-26）', () => {
+  it('按图层组父子层级展开：组内按 zIndex 排序，组整体参与同级排序，组透明度逐级相乘', () => {
+    const doc = baseDoc({
+      layerGroups: [
+        { id: 'root_group', parent: null, zIndex: 10, opacity: 0.5 },
+        { id: 'sub_group', parent: 'root_group', zIndex: 5, opacity: 0.8 },
+      ],
+      artMeshes: [
+        mesh({ id: 'root_mid', zIndex: 2, opacity: 0.9 }),
+        mesh({ id: 'in_sub', zIndex: 1, group: 'sub_group' }),
+        mesh({ id: 'in_root', zIndex: 1, group: 'root_group' }),
+        mesh({ id: 'root_top', zIndex: 20 }),
+        mesh({ id: 'in_sub_low', zIndex: 0, group: 'sub_group' }),
+      ],
+    });
+    const compiled = compileCharacterModel(doc);
+    // root 容器：[root_mid(z2), root_group(z10), root_top(z20)]
+    // root_group 内部：[sub_group(z5, opacity .8), in_root(z1)] 按 zIndex：in_root(z1) 先于 sub_group(z5)
+    // sub_group 内部：[in_sub_low(z0), in_sub(z1)]
+    expect(compiled.meshes.map((item) => item.mesh.id)).toEqual([
+      'root_mid',
+      'in_root',
+      'in_sub_low',
+      'in_sub',
+      'root_top',
+    ]);
+    expect(compiled.meshes.map((item) => item.renderOrder)).toEqual([0, 1, 2, 3, 4]);
+    const opacityById = Object.fromEntries(
+      compiled.meshes.map((item) => [item.mesh.id, item.groupOpacity]),
+    );
+    expect(opacityById.root_mid).toBe(1);
+    expect(opacityById.root_top).toBe(1);
+    expect(opacityById.in_root).toBeCloseTo(0.5);
+    expect(opacityById.in_sub).toBeCloseTo(0.4);
+    expect(opacityById.in_sub_low).toBeCloseTo(0.4);
+  });
+
+  it('无图层组时保持 zIndex 升序与文档顺序，组透明度为 1', () => {
+    const doc = baseDoc({
+      artMeshes: [
+        mesh({ id: 'a', zIndex: 5 }),
+        mesh({ id: 'b', zIndex: 1 }),
+        mesh({ id: 'c', zIndex: 5 }),
+      ],
+    });
+    const compiled = compileCharacterModel(doc);
+    expect(compiled.meshes.map((item) => item.mesh.id)).toEqual(['b', 'a', 'c']);
+    expect(compiled.meshes.every((item) => item.groupOpacity === 1)).toBe(true);
+  });
+});

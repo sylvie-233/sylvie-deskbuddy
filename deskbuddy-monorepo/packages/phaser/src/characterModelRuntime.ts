@@ -355,14 +355,18 @@ export class CharacterModelRuntime {
           options.flipV !== false,
         );
         gameObject.renderAsTriangles = true;
-        gameObject.setDepth(mesh.zIndex);
-        gameObject.setAlpha(mesh.opacity * runtime.globalAlpha);
+        // 有图层组时按展平后的渲染顺序作为深度，保证组整体参与同级排序（E-26）
+        const depth =
+          (document.layerGroups?.length ?? 0) > 0 ? compiled.renderOrder : mesh.zIndex;
+        gameObject.setDepth(depth);
+        const effectiveOpacity = mesh.opacity * compiled.groupOpacity;
+        gameObject.setAlpha(effectiveOpacity * runtime.globalAlpha);
         gameObject.setBlendMode(toPhaserBlendMode(mesh.blendMode));
         runtime.meshes.push({
           gameObject,
           vertices,
           poseIndex: index,
-          opacity: mesh.opacity,
+          opacity: effectiveOpacity,
           uv: mesh.uv,
           indices: mesh.indices,
           mask,
