@@ -43,6 +43,7 @@ import {
   ToolResultCard,
   TrashIcon,
 } from '../src';
+import { resolveCardKind } from '../src/cards';
 
 const noop = () => undefined;
 
@@ -799,6 +800,80 @@ describe('cards', () => {
     expect(memoryHtml).toContain('data-card-kind="memory-list"');
     expect(memoryHtml).toContain('db-memory-card');
     expect(memoryHtml).toContain('喜欢喝少糖的奶茶');
+  });
+
+  it('renders web search results and web page cards', () => {
+    const searchHtml = renderToStaticMarkup(
+      <ToolResultCard
+        pluginId="web-search"
+        tool="web_search"
+        result={{
+          ...toolResult('web_search', {
+            query: 'typescript',
+            provider: 'bing',
+            results: [
+              {
+                title: 'TypeScript 文档',
+                url: 'https://www.typescriptlang.org/docs/',
+                snippet: 'JavaScript 的超集',
+                source: 'bing',
+              },
+            ],
+          }),
+          cardType: 'web-search',
+        }}
+      />,
+    );
+    expect(searchHtml).toContain('data-card-kind="web-search"');
+    expect(searchHtml).toContain('db-web-search-card');
+    expect(searchHtml).toContain('TypeScript 文档');
+    expect(searchHtml).toContain('https://www.typescriptlang.org/docs/');
+    expect(searchHtml).toContain('JavaScript 的超集');
+    expect(searchHtml).toContain('必应');
+
+    const emptySearchHtml = renderToStaticMarkup(
+      <ToolResultCard
+        pluginId="web-search"
+        tool="web_search"
+        result={toolResult('web_search', { query: 'nothing', provider: 'searxng', results: [] })}
+      />,
+    );
+    expect(emptySearchHtml).toContain('data-card-kind="web-search"');
+    expect(emptySearchHtml).toContain('SearXNG');
+    expect(emptySearchHtml).toContain('没有找到相关结果');
+
+    const pageHtml = renderToStaticMarkup(
+      <ToolResultCard
+        pluginId="web-search"
+        tool="fetch_url"
+        result={{
+          ...toolResult('fetch_url', {
+            url: 'https://example.com/a',
+            finalUrl: 'https://example.com/a',
+            title: '示例页面',
+            contentType: 'text/html',
+            text: '第一段正文',
+            truncated: true,
+            fetchedAt: Date.UTC(2026, 0, 2, 3, 4),
+          }),
+          cardType: 'web-page',
+        }}
+      />,
+    );
+    expect(pageHtml).toContain('data-card-kind="web-page"');
+    expect(pageHtml).toContain('db-web-page-card');
+    expect(pageHtml).toContain('示例页面');
+    expect(pageHtml).toContain('第一段正文');
+    expect(pageHtml).toContain('内容已截断');
+
+    expect(
+      resolveCardKind('web-search', 'fetch_url', {
+        ok: true,
+        tool: 'fetch_url',
+        data: { finalUrl: 'https://example.com', text: 'x' },
+        message: 'ok',
+      }),
+    ).toBe('web-page');
   });
 
   it('renders ToolResultCard error and generic fallbacks', () => {

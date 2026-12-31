@@ -87,3 +87,30 @@ export interface NoteListData {
 export interface TodoListData {
   items: TodoItem[];
 }
+
+/** 联网搜索结果条目 */
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  snippet: string;
+  /** 可选来源/引擎标识 */
+  source?: string;
+}
+
+/** 联网搜索结果卡片数据 */
+export interface WebSearchData {
+  query: string;
+  provider: string;
+  results: WebSearchResultItem[];
+}
+
+/** 网页读取卡片数据 */
+export interface WebPageData {
+  url: string;
+  finalUrl: string;
+  title: string;
+  contentType: string;
+  text: string;
+  truncated: boolean;
+  fetchedAt: number;
+}

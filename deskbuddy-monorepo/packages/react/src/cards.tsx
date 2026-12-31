@@ -15,6 +15,9 @@ import type {
   TodoData,
   TodoItem,
   TodoListData,
+  WebPageData,
+  WebSearchData,
+  WebSearchResultItem,
 } from '@deskbuddy/types';
 import { errorMessageForCode } from './ChatPanel';
 import {
@@ -37,6 +40,8 @@ export type CardKind =
   | 'todo-list'
   | 'memory'
   | 'memory-list'
+  | 'web-search'
+  | 'web-page'
   | 'error'
   | 'generic';
 
@@ -182,6 +187,11 @@ const CARD_TYPE_MAP: Record<string, CardKind> = {
   memory: 'memory',
   'memory-list': 'memory-list',
   memories: 'memory-list',
+  'web-search': 'web-search',
+  'web-results': 'web-search',
+  'search-results': 'web-search',
+  'web-page': 'web-page',
+  'web-page-content': 'web-page',
 };
 
 function normalizeCardType(cardType: unknown): string {
@@ -226,6 +236,13 @@ function resolveByTool(tool: string, data: unknown, hasSummary: boolean): CardKi
     case 'remember_fact':
     case 'forget_memory':
       return 'memory';
+    case 'web_search':
+    case 'search_web':
+      return 'web-search';
+    case 'fetch_url':
+    case 'read_url':
+    case 'fetch_webpage':
+      return 'web-page';
     default:
       break;
   }
@@ -282,6 +299,13 @@ function resolveByPlugin(
     }
     return null;
   }
+  if (pluginId.includes('web') || pluginId.includes('search')) {
+    if (Array.isArray(record.results)) return 'web-search';
+    if (typeof record.finalUrl === 'string' && typeof record.text === 'string') {
+      return 'web-page';
+    }
+    return null;
+  }
   return null;
 }
 
@@ -297,6 +321,8 @@ function resolveByData(data: unknown, hasSummary: boolean): CardKind {
   if (!isRecord(data)) return 'generic';
   if (Array.isArray(data.files)) return 'file-list';
   if (Array.isArray(data.notes)) return 'note-list';
+  if (Array.isArray(data.results) && typeof data.query === 'string') return 'web-search';
+  if (typeof data.finalUrl === 'string' && typeof data.text === 'string') return 'web-page';
   if (hasSummary) return 'document-summary';
   if (Array.isArray(data.entries)) {
     if (typeof data.path === 'string') return 'directory-list';
@@ -1122,6 +1148,160 @@ export function MemoryCard({ entries, data }: MemoryCardProps) {
 }
 
 /* -------------------------------------------------------------------------- */
+/*                          WebSearchCard / WebPageCard                       */
+/* -------------------------------------------------------------------------- */
+
+export interface WebSearchCardProps {
+  data: WebSearchData;
+  title?: string;
+}
+
+function normalizeWebSearchData(data: unknown): WebSearchData {
+  const record = asRecord(data);
+  const rawResults = Array.isArray(record.results) ? record.results : [];
+  const results: WebSearchResultItem[] = [];
+  for (const raw of rawResults) {
+    if (!isRecord(raw)) continue;
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    if (url.length === 0) continue;
+    const title = typeof raw.title === 'string' && raw.title.trim().length > 0 ? raw.title.trim() : url;
+    results.push({
+      title,
+      url,
+      snippet: typeof raw.snippet === 'string' ? raw.snippet.trim() : '',
+      source: typeof raw.source === 'string' && raw.source.trim().length > 0 ? raw.source.trim() : undefined,
+    });
+  }
+  return {
+    query: typeof record.query === 'string' ? record.query : '',
+    provider: typeof record.provider === 'string' ? record.provider : '',
+    results,
+  };
+}
+
+function webSearchProviderLabel(provider: string): string {
+  if (provider === 'bing') return '必应';
+  if (provider === 'searxng') return 'SearXNG';
+  return provider || '联网搜索';
+}
+
+/** 联网搜索结果卡片：查询词、来源与结果列表 */
+export function WebSearchCard({ data, title = '联网搜索结果' }: WebSearchCardProps) {
+  const search = normalizeWebSearchData(data);
+  const query = search.query.trim();
+
+  return (
+    <section className="db-card db-web-card db-web-search-card" aria-label={title}>
+      <header className="db-card__header">
+        <div className="db-card__title-row">
+          <SparkleIcon size={17} className="db-card__icon" />
+          <h3 className="db-card__title">{title}</h3>
+          <span className="db-badge db-badge--info">{webSearchProviderLabel(search.provider)}</span>
+        </div>
+        <div className="db-card__meta">
+          <span className="db-card__count">共 {search.results.length} 条结果</span>
+          {query.length > 0 ? <span className="db-card__query">搜索：{query}</span> : null}
+        </div>
+      </header>
+
+      {search.results.length === 0 ? (
+        <div className="db-empty">没有找到相关结果</div>
+      ) : (
+        <ol className="db-web-card__list">
+          {search.results.map((item, index) => (
+            <li className="db-web-card__item" key={`${item.url}-${index}`}>
+              <div className="db-web-card__title-row">
+                <span className="db-web-card__index">{index + 1}</span>
+                <span className="db-web-card__title" title={item.title}>
+                  {item.title}
+                </span>
+                {item.source ? (
+                  <span className="db-badge db-badge--muted">{item.source}</span>
+                ) : null}
+              </div>
+              <div className="db-web-card__url" title={item.url}>
+                {item.url}
+              </div>
+              {item.snippet.length > 0 ? (
+                <p className="db-web-card__snippet">{item.snippet}</p>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+export interface WebPageCardProps {
+  data: WebPageData;
+  title?: string;
+}
+
+function normalizeWebPageData(data: unknown): WebPageData {
+  const record = asRecord(data);
+  return {
+    url: typeof record.url === 'string' ? record.url : '',
+    finalUrl:
+      typeof record.finalUrl === 'string' && record.finalUrl.length > 0
+        ? record.finalUrl
+        : typeof record.url === 'string'
+          ? record.url
+          : '',
+    title: typeof record.title === 'string' ? record.title : '',
+    contentType: typeof record.contentType === 'string' ? record.contentType : '',
+    text: typeof record.text === 'string' ? record.text : '',
+    truncated: record.truncated === true,
+    fetchedAt:
+      typeof record.fetchedAt === 'number' && Number.isFinite(record.fetchedAt)
+        ? record.fetchedAt
+        : NaN,
+  };
+}
+
+/** 网页读取卡片：标题、地址、来源类型与正文摘录 */
+export function WebPageCard({ data, title = '网页内容' }: WebPageCardProps) {
+  const page = normalizeWebPageData(data);
+  const heading = page.title.trim().length > 0 ? page.title.trim() : title;
+
+  return (
+    <section className="db-card db-web-card db-web-page-card" aria-label="网页内容">
+      <header className="db-card__header">
+        <div className="db-card__title-row">
+          <FileIcon size={17} className="db-card__icon" />
+          <h3 className="db-card__title" title={heading}>
+            {heading}
+          </h3>
+          {page.truncated ? (
+            <span className="db-badge db-badge--warning">内容已截断</span>
+          ) : null}
+        </div>
+        <div className="db-card__meta">
+          {page.contentType.length > 0 ? <span>{page.contentType}</span> : null}
+          {page.contentType.length > 0 && Number.isFinite(page.fetchedAt) ? (
+            <span aria-hidden="true">·</span>
+          ) : null}
+          {Number.isFinite(page.fetchedAt) ? (
+            <span>读取于 {formatDateTime(page.fetchedAt)}</span>
+          ) : null}
+        </div>
+        {page.finalUrl.length > 0 ? (
+          <div className="db-card__path db-card__path--full db-web-card__url" title={page.finalUrl}>
+            {page.finalUrl}
+          </div>
+        ) : null}
+      </header>
+
+      {page.text.trim().length === 0 ? (
+        <div className="db-empty">该网页没有可读取的正文</div>
+      ) : (
+        <div className="db-web-card__text">{page.text}</div>
+      )}
+    </section>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /*                            GenericResultCard                               */
 /* -------------------------------------------------------------------------- */
 
@@ -1253,6 +1433,14 @@ function toTodoData(data: unknown): TodoData | TodoListData {
     return { todoId };
   }
   return { items: [] };
+}
+
+function toWebSearchData(data: unknown): WebSearchData {
+  return normalizeWebSearchData(data);
+}
+
+function toWebPageData(data: unknown): WebPageData {
+  return normalizeWebPageData(data);
 }
 
 function extractMemoryEntriesFromData(data: unknown): MemoryEntry[] {
@@ -1448,6 +1636,12 @@ export function ToolResultCard({
           data={result.data}
         />
       );
+      break;
+    case 'web-search':
+      content = <WebSearchCard data={toWebSearchData(result.data)} />;
+      break;
+    case 'web-page':
+      content = <WebPageCard data={toWebPageData(result.data)} />;
       break;
     case 'generic':
     default:

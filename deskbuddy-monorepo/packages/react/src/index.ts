@@ -41,6 +41,8 @@ export {
   SummaryCard,
   TodoCard,
   ToolResultCard,
+  WebPageCard,
+  WebSearchCard,
   fileExtensionLabel,
   formatDateTime,
   formatDuration,
@@ -59,6 +61,8 @@ export type {
   TodoCardProps,
   ToolCardState,
   ToolResultCardProps,
+  WebPageCardProps,
+  WebSearchCardProps,
 } from './cards';
 
 export { ConfirmDialog, Toast, ToastStack } from './dialogs';

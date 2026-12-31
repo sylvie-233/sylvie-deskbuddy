@@ -29,7 +29,8 @@
   - `plugins/note`：本地 Markdown 笔记；
   - `plugins/todo`：本地待办；
   - `plugins/pet-expression`：角色状态/情绪/动作建议（经宿主校验后驱动表现层）；
-  - `plugins/memory`：记忆工具 `remember_fact` / `recall_memory` / `forget_memory` / `list_memories`。
+  - `plugins/memory`：记忆工具 `remember_fact` / `recall_memory` / `forget_memory` / `list_memories`；
+  - `plugins/web-search`：联网搜索 `web_search`（必应 RSS / 可选 SearXNG，免密钥）与网页读取 `fetch_url`（HTML 正文提取、SSRF 防护、大小/重定向限制、隐私模式拒绝）。
 
 ## 常用命令
 
@@ -154,6 +155,7 @@ pnpm format              # prettier --write
 | `todo` | `create_todo` / `list_todos` / `complete_todo` / `delete_todo` | 读写 `todo/items.json` |
 | `pet-expression` | `set_pet_state` | 提交状态/情绪/动作建议，宿主校验后驱动表现层（不直接改变任务结果） |
 | `memory` | `remember_fact` / `recall_memory` / `forget_memory` / `list_memories` | `personality` 只读；隐私模式下拒绝召回/列举 |
+| `web-search` | `web_search` / `fetch_url` | 默认必应 RSS（免密钥，可选 SearXNG JSON）；网页读取仅 http/https、拒绝本机/内网与重定向到内网地址、限制 2MB 与正文字符数；插件设置可配提供方/地区/条数/超时/SearXNG 地址；隐私模式拒绝；结果卡片 `web-search` / `web-page` |
 
 ### `apps/desktop`
 
@@ -222,13 +224,13 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 113 个测试文件 / **1784 项** Vitest 测试：
+- 全仓 114 个测试文件 / **1807 项** Vitest 测试：
   - `packages/core`：355（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本与逐字进度映射工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录等）；
   - `apps/editor`（`@deskbuddy/editor`）：583（编辑器模型/校验/导出、演出模拟与 core 口径一致性、模型自定义动作、导出辅助等）；
-  - `packages/react`：85（气泡自动过期与 pinned、逐字显示文本/光标/emoji 边界/不自动过期与自动滚动、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
+  - `packages/react`：86（气泡自动过期与 pinned、逐字显示文本/光标/emoji 边界/不自动过期与自动滚动、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条、联网搜索与网页卡片等）；
   - `packages/phaser`：107（PetController 直接表演与空回落保护、表现运行时、图集 idle 与新动作占位键与场景工具、程序化动作冒烟、说话口型、Mesh2D 角色模型运行时与回退/调试快照）；
   - `packages/agent-host`：99（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、模型动作目录提示词、ConfirmManager、trace、schema）；
-  - `plugins/*`：167（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
+  - `plugins/*`：189（文件检索、文档摘要、笔记、待办、角色表现、记忆、联网搜索与网页读取）；
   - `packages/speech`：129（含 DeepSeek TTS/ASR 客户端与提供方、播放进度 boundary 事件）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：39；`apps/desktop`：37（角色模型加载/缓存与示例模型包校验、气泡 store 逐字字段与非法进度过滤、逐字显示进度估算与真实边界校准）；
 - `apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、角色模型加载/待机呼吸眨眼/自定义 `look_around` 动作（`set_pet_state` 工具触发头转、张嘴、`sparkle` 特效与回待机）/损坏模型回退与截图、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
 

@@ -1,0 +1,100 @@
+{
+  "id": "web-search",
+  "name": "联网搜索",
+  "version": "0.1.0",
+  "description": "联网搜索公开网页并读取网页正文（需要网络连接）",
+  "permissions": ["network:custom"],
+  "tools": [
+    {
+      "name": "web_search",
+      "description": "联网搜索公开网页，返回标题、链接与摘要；适合查询实时信息、新闻、文档与事实。查询会发送给外部搜索服务，隐私模式下不可用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键词或问题（1-300 字符）",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "maxResults": {
+            "type": "number",
+            "description": "返回结果条数（1-10，默认 5）",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "site": {
+            "type": "string",
+            "description": "可选：仅搜索指定网站域名，如 github.com"
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "fetch_url",
+      "description": "读取指定公开网页（仅 http/https）并提取正文，用于进一步查看搜索结果或文档页面；不适合需要登录的页面。隐私模式下不可用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "要读取的网页地址（仅 http/https）",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "maxChars": {
+            "type": "number",
+            "description": "最多返回的正文字符数（500-12000，默认 4000）",
+            "minimum": 500,
+            "maximum": 12000
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "provider",
+      "label": "搜索提供方",
+      "type": "select",
+      "default": "bing",
+      "options": [
+        { "label": "必应 RSS（免密钥）", "value": "bing" },
+        { "label": "SearXNG 实例", "value": "searxng" }
+      ]
+    },
+    {
+      "key": "region",
+      "label": "搜索地区/语言",
+      "type": "string",
+      "default": "zh-CN",
+      "placeholder": "zh-CN 或 en-US"
+    },
+    {
+      "key": "maxResults",
+      "label": "默认结果条数（1-10）",
+      "type": "number",
+      "default": 5
+    },
+    {
+      "key": "timeoutMs",
+      "label": "请求超时毫秒（2000-30000）",
+      "type": "number",
+      "default": 15000
+    },
+    {
+      "key": "searxngBaseUrl",
+      "label": "SearXNG 地址（启用该提供方时必填）",
+      "type": "string",
+      "default": "",
+      "placeholder": "https://searx.example.com"
+    }
+  ],
+  "cards": ["web-search", "web-page"],
+  "hooks": {},
+  "entry": "./src/index.ts"
+}

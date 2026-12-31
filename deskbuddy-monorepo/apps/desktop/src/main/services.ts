@@ -42,6 +42,7 @@ import { notePlugin } from '@deskbuddy/plugin-note';
 import { todoPlugin } from '@deskbuddy/plugin-todo';
 import { petExpressionPlugin } from '@deskbuddy/plugin-pet-expression';
 import { memoryPlugin } from '@deskbuddy/plugin-memory';
+import { webSearchPlugin } from '@deskbuddy/plugin-web-search';
 import { LocalStorage } from '@deskbuddy/storage';
 import type { SecretCipher } from '@deskbuddy/storage';
 import {
@@ -96,6 +97,7 @@ const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
   todoPlugin,
   petExpressionPlugin,
   memoryPlugin,
+  webSearchPlugin,
 ];
 
 const SUMMARY_SYSTEM_PROMPT =
