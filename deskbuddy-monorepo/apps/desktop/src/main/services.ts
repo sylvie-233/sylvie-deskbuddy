@@ -22,7 +22,7 @@ import {
 import type { ActionCatalog, FileSortMode, ValidationIssue } from '@deskbuddy/core';
 import { OpenAICompatibleClient } from '@deskbuddy/llm';
 import type { ChatCompletionMessage, ChatCompletionRequest, LlmClient } from '@deskbuddy/llm';
-import { LocalMemoryService } from '@deskbuddy/memory';
+import { LocalMemoryService, PERSONALITY_ENTRY_ID } from '@deskbuddy/memory';
 import { fileSearchPlugin } from '@deskbuddy/plugin-file-search';
 import {
   MAX_DIRECTORY_ENTRIES,
@@ -1123,7 +1123,9 @@ export class AppServices {
     // 人格设定统一经 settings:save 写入并同步记忆条目，禁止通过 memory:save 绕过设置
     if (
       isRecord(input) &&
-      (input.category === 'personality' || input.allowPersonalityWrite === true)
+      (input.category === 'personality' ||
+        input.allowPersonalityWrite === true ||
+        input.id === PERSONALITY_ENTRY_ID)
     ) {
       throw new BuddyError('PERMISSION_DENIED', '人格设定仅在设置页「人格」中维护');
     }
