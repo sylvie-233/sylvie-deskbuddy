@@ -52,3 +52,57 @@ export { SpeechController } from './speechController';
 // 适配 @deskbuddy/types 的 SpeechProvider
 export { createSpeechProvider } from './speechProvider';
 export type { SpeechProviderParts } from './speechProvider';
+
+// DeepSeek 云端语音：TTS / ASR 客户端与提供方
+export {
+  DEEPSEEK_ASR_DEFAULT_TIMEOUT_MS,
+  DEEPSEEK_ASR_MAX_BYTES,
+  DEEPSEEK_ASR_MAX_DURATION_MS,
+  DEEPSEEK_SPEECH_DEFAULT_BASE_URL,
+  DEEPSEEK_TTS_DEFAULT_TIMEOUT_MS,
+  DEEPSEEK_TTS_DEFAULT_VOICE,
+  DEEPSEEK_TTS_MAX_CHARS,
+  DEEPSEEK_TTS_MAX_REQUEST_BYTES,
+  buildDeepSeekToolsUrl,
+  classifyDeepSeekSpeechHttpError,
+  extractDeepSeekErrorDetail,
+  normalizeDeepSeekTtsVoice,
+  synthesizeDeepSeekSpeech,
+  transcribeDeepSeekSpeech,
+} from './deepseek';
+export type {
+  DeepSeekAudioPayload,
+  DeepSeekSpeechClientOptions,
+  DeepSeekSpeechTool,
+  DeepSeekSynthesizeOptions,
+  DeepSeekSynthesizeResult,
+  DeepSeekTranscribeResult,
+} from './deepseek';
+
+export {
+  DEEPSEEK_TTS_PLAYBACK_ERROR_MESSAGE,
+  DEEPSEEK_TTS_UNAVAILABLE_MESSAGE,
+  DeepSeekTtsPlayback,
+  DeepSeekTtsProvider,
+} from './deepseekTts';
+export type {
+  DeepSeekSynthesizeInput,
+  DeepSeekSynthesizeOutput,
+  DeepSeekTtsAudioBinding,
+  DeepSeekTtsAudioElement,
+  DeepSeekTtsAudioFactory,
+  DeepSeekTtsProviderOptions,
+} from './deepseekTts';
+
+export {
+  DEEPSEEK_ASR_UNAVAILABLE_MESSAGE,
+  DeepSeekAsrProvider,
+  mapRecorderError,
+} from './deepseekAsr';
+export type {
+  DeepSeekAsrProviderOptions,
+  DeepSeekAudioRecorder,
+  DeepSeekRecordedAudio,
+  DeepSeekTranscribeInput,
+  DeepSeekTranscribeOutput,
+} from './deepseekAsr';
