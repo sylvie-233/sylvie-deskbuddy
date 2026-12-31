@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { CharacterModelDocument } from '@deskbuddy/types';
+import goldenJson from './fixtures/character-golden.json';
+import modelJson from '../../../apps/desktop/config/demo-model/model.json';
 import {
   CharacterParameterState,
   PhysicsSimulator,
@@ -41,11 +41,8 @@ interface GoldenFixture {
   };
 }
 
-const fixture = JSON.parse(
-  readFileSync(fileURLToPath(new URL('./fixtures/character-golden.json', import.meta.url)), 'utf8'),
-) as GoldenFixture;
-const modelPath = fileURLToPath(new URL(`../../../${fixture.model}`, import.meta.url));
-const document = JSON.parse(readFileSync(modelPath, 'utf8')) as CharacterModelDocument;
+const fixture = goldenJson as unknown as GoldenFixture;
+const document = modelJson as unknown as CharacterModelDocument;
 
 function round(value: number): number {
   const factor = 10 ** fixture.precision;
