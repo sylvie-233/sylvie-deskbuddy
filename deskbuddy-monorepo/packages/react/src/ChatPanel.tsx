@@ -313,7 +313,9 @@ export function ChatPanel({
                       key={`${item.label}-${index}`}
                       type="button"
                       className="db-chat__quick-action"
-                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
                       onClick={() => handleQuickAction(item.prompt)}
                       disabled={disabled || streaming}
                       title={item.prompt}
@@ -432,7 +434,9 @@ export function ChatPanel({
                 key={`${item.label}-${index}`}
                 type="button"
                 className="db-chat__quick-action"
-                onMouseDown={(event) => event.preventDefault()}
+                onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
                 onClick={() => handleQuickAction(item.prompt)}
                 disabled={disabled || streaming}
                 title={item.prompt}
