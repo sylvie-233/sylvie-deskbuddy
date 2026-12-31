@@ -27,3 +27,8 @@ export * from './character/standardParameters';
 export * from './character/modelValidation';
 export * from './character/keyform';
 export * from './character/pose';
+export * from './character/mouth';
+export * from './character/motionMixer';
+export * from './character/expressionMixer';
+export * from './character/physics';
+export * from './character/characterRuntime';
