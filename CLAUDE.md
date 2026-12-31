@@ -86,8 +86,8 @@ pnpm format              # prettier --write
 - `moodModel.ts` / `bondModel.ts`：内在心情（喜怒哀乐 + 强度、惯性、衰减平复）与长期关系/熟悉度阶段（陌生 → 熟悉 → 信赖 → 亲近）；
 - `performancePool.ts` / `lineBank.ts` / `assetFallback.ts` / `mapping.ts`：候选池筛选与加权抽取（事件 × 心情 × 关系阶段、冷却去重、优先级）、台词模板渲染（占位符 `{name}` `{count}` `{query}` `{fileName}`，`KNOWN_PLACEHOLDERS`）、素材回退链（默认 `{kind}:{mood}:{name}` → `{kind}:neutral:{name}` → `{kind}:idle`）、动作/情绪/特效映射；
 - `performanceDirector.ts`：演出段落导演（阶段节拍、优先级抢占/中断、台词延迟、收尾回落）；
-- `commandIntent.ts`：`detectPerformanceCommand` 识别表演短指令（跳舞/转圈/比心/挥手/跳一下/庆祝/伸懒腰/鞠躬/点头/睡觉/卖萌/唱歌等 14 类动作与通用「表演/露一手」，含任务关键词与否定词排除，返回动作/情绪/特效/台词）；
-- `ambient.ts`：待机主动演出与点击回应素材池（`pickAmbientPerformance` 按心情/关系阶段/时段/最近去重加权抽取 30 条待机演出；`pickClickResponse` 按关系阶段抽取 12 条点击回应，部分附带动作）；
+- `commandIntent.ts`：`detectPerformanceCommand` 识别表演短指令（跳舞/唱歌/转圈/比心/挥手/拍手/跳一下/庆祝/睡觉/伸懒腰/鞠躬/点头/思考/害羞/生气/哭/吃东西/敬礼/打喷嚏/摆造型/翻跟头/指向/眨眼等 23 类动作与通用「表演/露一手」，含任务关键词与否定词排除，返回动作/情绪/特效/台词）；
+- `ambient.ts`：待机主动演出与点击回应素材池（`pickAmbientPerformance` 按心情/关系阶段/时段/最近去重加权抽取 40 条待机演出；`pickClickResponse` 按关系阶段抽取 17 条点击回应，部分附带动作）；
 - `speechText.ts`：`stripTextForSpeech`（清洗 Markdown/代码块/链接并按句截断，用于聊天回复朗读）与 `bubbleDurationForText`（按文本长度估算气泡展示时长）；
 - `configValidation.ts` / `schemaValidator.ts`：演出配置（候选池/台词模板/调参/图集）校验与归一化、`loadPerformanceConfig`、`mergePerformanceTuning`；
 - `settings.ts`：`createDefaultAppSettings`、`normalizeAppSettings`、`cloneAppSettings`、`toPublicSettings`（剥离 `apiKey`）；主进程 `Services` 内另有 `normalizeWithApiKey` 合并加密存储的密钥；
@@ -132,7 +132,7 @@ pnpm format              # prettier --write
 ### `packages/phaser`
 
 - `petGame.ts`：`createPetGame({ parent, scale, placeholderOnly, atlas })` 创建 Phaser 4 游戏并返回句柄（销毁/更新方法）；
-- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow 等；说话口型：`setSpeaking(true)` 启动多档开合帧循环（`SPEAKING_MOUTH_FRAMES` 8 帧，每帧不同开合度与时长），经 `PlaceholderCharacter.setMouthOpenness(0..1)` 覆盖情绪嘴型（开心/兴奋表情下也会张嘴），`setSpeaking(false)` 归零并清理定时器，重复 `setSpeaking(true)` 不重建计时器；
+- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/唱歌/拍手/思考/害羞/生气/哭/吃东西/敬礼/打喷嚏/摆造型/翻跟头/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow、singing→sing、clapping→clap、flip→backflip 等；说话口型：`setSpeaking(true)` 启动多档开合帧循环（`SPEAKING_MOUTH_FRAMES` 8 帧，每帧不同开合度与时长），经 `PlaceholderCharacter.setMouthOpenness(0..1)` 覆盖情绪嘴型（开心/兴奋表情下也会张嘴），`setSpeaking(false)` 归零并清理定时器，重复 `setSpeaking(true)` 不重建计时器；
 - `petController.ts`：动作/表情切换与素材回退；订阅 `pet:perform` 直接表演（清空脚本与定时器、设置情绪、播放特效与动作，支持 `durationMs` 与动作别名）；
 - `performanceRuntime.ts`：把 `@deskbuddy/core` 的演出导演接到 Phaser 场景与 React 回调（阶段节拍、气泡台词、情绪/关系更新）。
 
@@ -166,7 +166,7 @@ pnpm format              # prettier --write
 - `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
 - `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，`handle.finished` 后解除并按 `speechLingerMs` 重新计时；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
-- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/转个圈/比个心/挥挥手/伸个懒腰/夸夸我；语音交互：点击麦克风录音后回填输入框；窗口内长按 Alt 240ms 开始说话、松开发送（期间按其他键/失焦/Esc 取消，输入法组词时不触发）；订阅 `pet.onVoiceHotkey` 响应全局快捷键或宠物窗麦克风（点击开始、再按结束，自动发送；流式生成中或加载中则回填输入框并 toast）；Web Speech 静音自然结束后同样按模式自动发送；`deliverRef`/`startVoiceRef`/`stopVoiceRef`/`cancelVoiceRef` 保持事件回调读取最新状态）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
+- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/唱首歌/转个圈/比个心/挥挥手/拍拍手/害羞一下/摆个pose/伸个懒腰/夸夸我；语音交互：点击麦克风录音后回填输入框；窗口内长按 Alt 240ms 开始说话、松开发送（期间按其他键/失焦/Esc 取消，输入法组词时不触发）；订阅 `pet.onVoiceHotkey` 响应全局快捷键或宠物窗麦克风（点击开始、再按结束，自动发送；流式生成中或加载中则回填输入框并 toast）；Web Speech 静音自然结束后同样按模式自动发送；`deliverRef`/`startVoiceRef`/`stopVoiceRef`/`cancelVoiceRef` 保持事件回调读取最新状态）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
 - `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗；
 - `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
 - `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
@@ -218,11 +218,11 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 79 个测试文件 / **1334 项** Vitest 测试：
+- 全仓 79 个测试文件 / **1335 项** Vitest 测试：
   - `packages/core`：230（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本工具等）；
   - `apps/editor`（`@deskbuddy/editor`）：339（编辑器模型/校验/导出、演出模拟与 core 口径一致性、导出辅助等）；
   - `packages/react`：82（气泡自动过期与 pinned、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
-  - `packages/phaser`：74（PetController 直接表演、表现运行时、图集 idle 与新动作占位键与场景工具、说话口型多档帧循环）；
+  - `packages/phaser`：75（PetController 直接表演、表现运行时、图集 idle 与新动作占位键与场景工具、全部程序化动作冒烟、说话口型多档帧循环）；
   - `packages/agent-host`：96（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、ConfirmManager、trace、schema）；
   - `plugins/*`：164（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
   - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
