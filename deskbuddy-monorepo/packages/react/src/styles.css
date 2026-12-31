@@ -3178,3 +3178,251 @@
 .db-schedule-item__status {
   font-size: 11px;
 }
+
+/* ── MCP 接入（设置页 MCP 分区）──────────────────────────── */
+
+.db-mcp {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.db-mcp__hint {
+  margin: 0;
+}
+
+.db-mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.db-mcp-form__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.db-mcp-form__title {
+  margin: 0;
+}
+
+.db-mcp-form__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-mcp-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+
+.db-mcp-form__wide {
+  grid-column: 1 / -1;
+}
+
+.db-mcp-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: flex-end;
+  padding-bottom: 4px;
+}
+
+.db-mcp-form__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--db-color-text);
+}
+
+.db-mcp-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.db-mcp__error,
+.db-mcp__notice {
+  margin: 0;
+}
+
+.db-mcp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.db-mcp-list__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--db-color-text);
+}
+
+.db-mcp-list__empty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--db-color-text-secondary);
+}
+
+.db-mcp-list__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.db-mcp-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.db-mcp-item--disabled .db-mcp-item__title {
+  color: var(--db-color-text-muted);
+}
+
+.db-mcp-item__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.db-mcp-item__title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.db-mcp-item__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--db-color-text);
+  overflow-wrap: anywhere;
+}
+
+.db-mcp-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-mcp-item__desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--db-color-text);
+  overflow-wrap: anywhere;
+}
+
+.db-mcp-item__command {
+  margin: 0;
+  font-size: 12px;
+  color: var(--db-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.db-mcp-item__command code,
+.db-mcp-item__tool code {
+  font-family: var(--db-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+}
+
+.db-mcp-item__meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--db-color-text-secondary);
+}
+
+.db-mcp-item__error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.db-mcp-item__tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.db-mcp-item__tools-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--db-color-text-secondary);
+}
+
+.db-mcp-item__tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.db-mcp-item__tool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--db-color-text-secondary);
+}
+
+.db-mcp-item__tool code {
+  color: var(--db-color-text);
+}
+
+/* ── MCP 工具结果卡片 ───────────────────────────────────── */
+
+.db-mcp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.db-mcp-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.db-mcp-card__server {
+  font-weight: 700;
+  color: var(--db-color-text);
+}
+
+.db-mcp-card__tool {
+  font-family: var(--db-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  color: var(--db-color-text-secondary);
+}
+
+.db-mcp-card__text {
+  margin: 0;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--db-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--db-color-text);
+}

@@ -90,6 +90,7 @@ import { loadCharacterModel } from './characterModel';
 import { MockLlmClient } from './mockLlm';
 import { resolveShortcutAccelerator, resolveVoiceShortcutAccelerator } from './paths';
 import { listQuickAuthorizeDirs } from './quickAuthorize';
+import { McpService } from './mcp';
 import { SchedulerService } from './scheduler';
 
 const BUILT_IN_PLUGINS: DeskBuddyPlugin[] = [
@@ -329,6 +330,7 @@ export class AppServices {
   readonly llm: LlmClient;
   readonly host: AgentHost;
   readonly scheduler: SchedulerService;
+  readonly mcp: McpService;
 
   private settings: AppSettings;
   private apiKey = '';
@@ -361,6 +363,12 @@ export class AppServices {
     this.registry = new PluginRegistry({
       plugins: BUILT_IN_PLUGINS,
       isEnabled: (pluginId) => isPluginEnabledIn(this.settings, pluginId),
+    });
+
+    this.mcp = new McpService({
+      store: this.storage,
+      registry: this.registry,
+      isPluginEnabled: (pluginId) => isPluginEnabledIn(this.settings, pluginId),
     });
 
     this.llm =
@@ -421,6 +429,8 @@ export class AppServices {
     this.applyAutoLaunch(this.settings);
     // 载入定时任务并启动轮询（处理器由 AppBootstrap 在窗口创建后通过 setHandlers 注入）
     await this.scheduler.init();
+    // 载入 MCP 服务器配置并在后台建立连接、注册动态插件
+    await this.mcp.init();
   }
 
   attachSideEffects(sideEffects: AppSideEffects): void {

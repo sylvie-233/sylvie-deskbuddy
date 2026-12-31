@@ -45,5 +45,8 @@ export type { MemorySectionProps } from './settings/MemorySection';
 export { ScheduleSection, toDateTimeLocalValue } from './settings/ScheduleSection';
 export type { ScheduleSectionProps } from './settings/ScheduleSection';
 
+export { McpSection, YUNXIAO_MCP_PRESET } from './settings/McpSection';
+export type { McpSectionProps } from './settings/McpSection';
+
 export { SettingsPanel } from './settings/SettingsPanel';
 export type { SettingsPanelProps } from './settings/SettingsPanel';

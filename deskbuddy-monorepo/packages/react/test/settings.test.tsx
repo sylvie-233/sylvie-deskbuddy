@@ -11,6 +11,7 @@ import {
   AuthorizedDirsSection,
   CharacterSection,
   GeneralSection,
+  McpSection,
   MemorySection,
   ModelSettingsSection,
   PersonalitySection,
@@ -18,6 +19,7 @@ import {
   PrivacySection,
   ScheduleSection,
   SettingsPanel,
+  YUNXIAO_MCP_PRESET,
   SpeechSettingsSection,
   buildSaveSettingsRequest,
   buildSettingsDraft,
@@ -176,13 +178,25 @@ function panelProps() {
 }
 
 describe('SettingsPanel', () => {
-  it('renders the header, all ten tabs and the default model tab', () => {
+  it('renders the header, all eleven tabs and the default model tab', () => {
     const html = renderToStaticMarkup(<SettingsPanel {...panelProps()} />);
     expect(html).toContain('aria-label="设置"');
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tabpanel"');
     expect(html).toContain('data-active-tab="model"');
-    for (const tab of ['通用', '模型', '语音', '人格', '角色', '隐私', '授权目录', '插件', '定时任务', '记忆']) {
+    for (const tab of [
+      '通用',
+      '模型',
+      '语音',
+      '人格',
+      '角色',
+      '隐私',
+      '授权目录',
+      '插件',
+      '定时任务',
+      'MCP 接入',
+      '记忆',
+    ]) {
       expect(html).toContain(`>${tab}</button>`);
     }
     expect(html).toContain('aria-selected="true"');
@@ -234,6 +248,14 @@ describe('SettingsPanel', () => {
     expect(scheduleHtml).toContain('新建定时任务');
     expect(scheduleHtml).toContain('已有任务（0）');
     expect(scheduleHtml).not.toContain('模型设置');
+
+    const mcpHtml = renderToStaticMarkup(
+      <SettingsPanel {...panelProps()} defaultTab="mcp" />,
+    );
+    expect(mcpHtml).toContain('data-active-tab="mcp"');
+    expect(mcpHtml).toContain('新建 MCP 服务器');
+    expect(mcpHtml).toContain('已配置的 MCP 服务器（0）');
+    expect(mcpHtml).not.toContain('模型设置');
   });
 
   it('renders general tab fields with core pet defaults', () => {
@@ -868,5 +890,109 @@ describe('ScheduleSection', () => {
     expect(html).toContain('启用');
     expect(html).toContain('data-action="remove-schedule"');
     expect(html).toContain('data-schedule-id="s1"');
+  });
+});
+
+
+describe('McpSection', () => {
+  const noop = () => undefined;
+
+  it('渲染新建表单、预设按钮与空列表提示', () => {
+    const html = renderToStaticMarkup(
+      <McpSection servers={[]} onCreate={noop} onUpdate={noop} onRemove={noop} onReconnect={noop} />,
+    );
+    expect(html).toContain('MCP 接入');
+    expect(html).toContain('aria-label="新建 MCP 服务器"');
+    expect(html).toContain('新建 MCP 服务器');
+    expect(html).toContain('阿里云云效（预设）');
+    expect(html).toContain('data-action="preset-yunxiao-mcp"');
+    expect(html).toContain('data-action="create-mcp"');
+    expect(html).toContain('连接方式');
+    expect(html).toContain('stdio（本地命令）');
+    expect(html).toContain('HTTP（Streamable HTTP）');
+    expect(html).toContain('命令（command）');
+    expect(html).toContain('环境变量（每行 KEY=VALUE，仅保存在本机）');
+    expect(html).toContain('自动批准工具调用（跳过确认弹窗）');
+    expect(html).toContain('已配置的 MCP 服务器（0）');
+    expect(html).toContain('还没有配置 MCP 服务器');
+    expect(html).not.toContain('请求头（每行 KEY: VALUE，仅保存在本机）');
+  });
+
+  it('阿里云云效预设只含命令与参数，不预置真实令牌', () => {
+    expect(YUNXIAO_MCP_PRESET.command).toBe('npx');
+    expect([...YUNXIAO_MCP_PRESET.args]).toEqual(['-y', 'alibabacloud-devops-mcp-server']);
+    expect([...YUNXIAO_MCP_PRESET.envKeys]).toEqual(['YUNXIAO_ACCESS_TOKEN']);
+    expect(JSON.stringify(YUNXIAO_MCP_PRESET)).not.toContain('pt-');
+  });
+
+  it('渲染已有服务器：连接状态、工具列表、错误与操作按钮', () => {
+    const views = [
+      {
+        config: {
+          id: 'yunxiao',
+          name: '阿里云云效',
+          description: '云效 DevOps',
+          enabled: true,
+          transport: 'stdio' as const,
+          command: 'npx',
+          args: ['-y', 'alibabacloud-devops-mcp-server'],
+          env: { YUNXIAO_ACCESS_TOKEN: 'local-secret-value' },
+          autoApprove: false,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        status: 'connected' as const,
+        tools: [{ name: 'mcp__yunxiao__list_projects', description: '列出项目' }],
+        serverName: 'yunxiao-mcp',
+        serverVersion: '1.0.0',
+        protocolVersion: '2024-11-05',
+      },
+      {
+        config: {
+          id: 'remote',
+          name: '远程服务',
+          description: '',
+          enabled: false,
+          transport: 'http' as const,
+          url: 'https://example.com/mcp',
+          autoApprove: true,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+        status: 'error' as const,
+        tools: [],
+        error: '连接超时',
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <McpSection
+        servers={views}
+        onCreate={noop}
+        onUpdate={noop}
+        onRemove={noop}
+        onReconnect={noop}
+      />,
+    );
+    expect(html).toContain('已配置的 MCP 服务器（2）');
+    expect(html).toContain('阿里云云效');
+    expect(html).toContain('已连接 · 1 个工具');
+    expect(html).toContain('npx -y alibabacloud-devops-mcp-server');
+    expect(html).toContain('mcp__yunxiao__list_projects');
+    expect(html).toContain('列出项目');
+    expect(html).toContain('yunxiao-mcp v1.0.0');
+    expect(html).toContain('协议 2024-11-05');
+    expect(html).toContain('自动批准：关');
+    expect(html).toContain('data-action="toggle-mcp"');
+    expect(html).toContain('data-action="toggle-mcp-auto-approve"');
+    expect(html).toContain('data-action="reconnect-mcp"');
+    expect(html).toContain('data-action="edit-mcp"');
+    expect(html).toContain('data-action="remove-mcp"');
+    expect(html).toContain('data-mcp-id="yunxiao"');
+    expect(html).toContain('远程服务');
+    expect(html).toContain('https://example.com/mcp');
+    expect(html).toContain('连接失败');
+    expect(html).toContain('连接超时');
+    expect(html).toContain('自动批准：开');
+    expect(html).not.toContain('local-secret-value');
   });
 });

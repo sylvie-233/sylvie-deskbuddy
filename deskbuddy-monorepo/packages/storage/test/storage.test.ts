@@ -8,6 +8,7 @@ import type {
   BondState,
   ChatMessage,
   ChatSession,
+  McpServerConfig,
   MemoryEntry,
   PluginCallLog,
   ScheduleItem,
@@ -660,6 +661,65 @@ describe('@deskbuddy/storage', () => {
 
     it('写入非数组抛出异常', async () => {
       await expect(storage.writeSchedules(null as unknown as ScheduleItem[])).rejects.toThrow('定时任务条目必须为数组');
+    });
+  });
+
+  describe('MCP 服务器配置', () => {
+    function makeMcpConfig(id: string, overrides: Partial<McpServerConfig> = {}): McpServerConfig {
+      return {
+        id,
+        name: `服务器 ${id}`,
+        description: '',
+        enabled: true,
+        transport: 'stdio',
+        command: 'npx',
+        args: ['-y', 'server'],
+        env: { TOKEN: 'secret' },
+        autoApprove: false,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+        ...overrides,
+      };
+    }
+
+    it('读写 MCP 服务器配置并保留 HTTP 配置', async () => {
+      await expect(storage.readMcpServers()).resolves.toEqual([]);
+      const servers = [
+        makeMcpConfig('yunxiao'),
+        makeMcpConfig('remote', {
+          transport: 'http',
+          command: undefined,
+          args: undefined,
+          env: undefined,
+          url: 'https://example.com/mcp',
+          headers: { Authorization: 'Bearer x' },
+        }),
+      ];
+      await storage.writeMcpServers(servers);
+      await expect(storage.readMcpServers()).resolves.toEqual(servers);
+      const raw = await readFile(join(dir, 'mcp', 'servers.json'), 'utf8');
+      expect(JSON.parse(raw)).toEqual(servers);
+    });
+
+    it('兼容 {servers} 旧格式并过滤非法条目，损坏时返回空数组', async () => {
+      const serversPath = join(dir, 'mcp', 'servers.json');
+      await mkdir(join(dir, 'mcp'), { recursive: true });
+      const good = makeMcpConfig('good');
+      await writeFile(
+        serversPath,
+        JSON.stringify({ servers: [good, { id: 'bad', name: 'x' }, null, { ...good, id: 'x', transport: 'ws' }] }),
+        'utf8',
+      );
+      await expect(storage.readMcpServers()).resolves.toEqual([good]);
+
+      await writeFile(serversPath, '{broken', 'utf8');
+      await expect(storage.readMcpServers()).resolves.toEqual([]);
+    });
+
+    it('写入非数组抛出异常', async () => {
+      await expect(storage.writeMcpServers(null as unknown as McpServerConfig[])).rejects.toThrow(
+        'MCP 服务器配置必须为数组',
+      );
     });
   });
 

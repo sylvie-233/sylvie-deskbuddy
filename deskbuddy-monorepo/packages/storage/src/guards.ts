@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ChatRole,
   ChatSession,
+  McpServerConfig,
   MemoryCategory,
   MemoryEntry,
   PluginCallLog,
@@ -163,6 +164,38 @@ export function isScheduleItem(value: unknown): value is ScheduleItem {
     (value.lastStatus === undefined || value.lastStatus === 'success' || value.lastStatus === 'error') &&
     (value.lastMessage === undefined || typeof value.lastMessage === 'string') &&
     (value.lastError === undefined || typeof value.lastError === 'string')
+  );
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  if (!isRecord(value)) return false;
+  return Object.values(value).every((item) => typeof item === 'string');
+}
+
+/** 结构校验：MCP 服务器配置（字段级类型检查，详细归一化由 @deskbuddy/core 完成） */
+export function isMcpServerConfig(value: unknown): value is McpServerConfig {
+  if (!isRecord(value)) return false;
+  const transportOk = value.transport === 'stdio' || value.transport === 'http';
+  return (
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.description === 'string' &&
+    typeof value.enabled === 'boolean' &&
+    typeof value.autoApprove === 'boolean' &&
+    transportOk &&
+    typeof value.createdAt === 'number' &&
+    Number.isFinite(value.createdAt) &&
+    typeof value.updatedAt === 'number' &&
+    Number.isFinite(value.updatedAt) &&
+    (value.command === undefined || typeof value.command === 'string') &&
+    (value.args === undefined ||
+      (Array.isArray(value.args) && value.args.every((item) => typeof item === 'string'))) &&
+    (value.env === undefined || isStringRecord(value.env)) &&
+    (value.cwd === undefined || typeof value.cwd === 'string') &&
+    (value.url === undefined || typeof value.url === 'string') &&
+    (value.headers === undefined || isStringRecord(value.headers)) &&
+    (value.timeoutMs === undefined ||
+      (typeof value.timeoutMs === 'number' && Number.isFinite(value.timeoutMs)))
   );
 }
 

@@ -4,6 +4,9 @@ import { SettingsPanel, ToastStack } from '@deskbuddy/react';
 import type { ToastItem, ToastKind } from '@deskbuddy/react';
 import type {
   BondState,
+  McpServerInput,
+  McpServerPatch,
+  McpServerView,
   MemoryEntry,
   MemorySaveInput,
   PerformanceConfigPayload,
@@ -33,6 +36,7 @@ export function SettingsWindow() {
   const [pluginSettings, setPluginSettings] = useState<Record<string, Record<string, unknown>>>({});
   const [memory, setMemory] = useState<MemoryEntry[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServerView[]>([]);
   const [bond, setBond] = useState<BondState>(() => createInitialBond(Date.now()));
   const [speechAvailability] = useState(() => readSpeechAvailability().ui);
   const [perfConfig, setPerfConfig] = useState<PerformanceConfigPayload | null>(null);
@@ -95,6 +99,15 @@ export function SettingsWindow() {
     }
   }, []);
 
+  const refreshMcpServers = useCallback(async () => {
+    try {
+      const list = await window.deskBuddy.mcp?.list?.();
+      if (Array.isArray(list)) setMcpServers(list);
+    } catch {
+      // 刷新 MCP 服务器列表失败时保留旧列表
+    }
+  }, []);
+
   const refreshMemory = useCallback(async () => {
     try {
       const list = await window.deskBuddy.memory.list();
@@ -109,13 +122,15 @@ export function SettingsWindow() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextSnapshot, nextPlugins, nextMemory, nextSchedules, nextBond, nextPerf] =
+      const [nextSnapshot, nextPlugins, nextMemory, nextSchedules, nextMcp, nextBond, nextPerf] =
         await Promise.all([
           window.deskBuddy.settings.get(),
           window.deskBuddy.agent.getPlugins().catch(() => [] as PluginSummary[]),
           window.deskBuddy.memory.list().catch(() => [] as MemoryEntry[]),
           window.deskBuddy.schedule?.list?.().catch(() => [] as ScheduleItem[]) ??
             Promise.resolve([] as ScheduleItem[]),
+          window.deskBuddy.mcp?.list?.().catch(() => [] as McpServerView[]) ??
+            Promise.resolve([] as McpServerView[]),
           window.deskBuddy.memory.getBond().catch(() => null),
           window.deskBuddy.agent.getPerformanceConfig().catch(() => null),
         ]);
@@ -149,6 +164,7 @@ export function SettingsWindow() {
       setPluginSettings(nextPluginSettings);
       setMemory(Array.isArray(nextMemory) ? nextMemory : []);
       setSchedules(Array.isArray(nextSchedules) ? nextSchedules : []);
+      setMcpServers(Array.isArray(nextMcp) ? nextMcp : []);
       setBond(normalizedBond);
       setPerfConfig(nextPerf && typeof nextPerf === 'object' ? nextPerf : null);
       setLoading(false);
@@ -193,6 +209,26 @@ export function SettingsWindow() {
     try {
       const maybe = window.deskBuddy?.schedule?.onChanged?.((items) => {
         setSchedules(Array.isArray(items) ? items : []);
+      });
+      if (typeof maybe === 'function') unsubscribe = maybe;
+    } catch {
+      // 订阅不可用时忽略
+    }
+    return () => {
+      try {
+        unsubscribe?.();
+      } catch {
+        // 忽略取消订阅异常
+      }
+    };
+  }, []);
+
+  // 订阅 MCP 服务器状态/列表变更（仅设置窗接收）
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const maybe = window.deskBuddy?.mcp?.onChanged?.((servers) => {
+        setMcpServers(Array.isArray(servers) ? servers : []);
       });
       if (typeof maybe === 'function') unsubscribe = maybe;
     } catch {
@@ -380,6 +416,57 @@ export function SettingsWindow() {
     }
   };
 
+  const handleCreateMcpServer = async (input: McpServerInput): Promise<void> => {
+    try {
+      await window.deskBuddy.mcp.create(input);
+      await refreshMcpServers();
+      notify('MCP 服务器已添加，正在连接并发现工具…', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '创建 MCP 服务器失败');
+      notify(`创建 MCP 服务器失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleUpdateMcpServer = async (id: string, patch: McpServerPatch): Promise<void> => {
+    try {
+      const updated = await window.deskBuddy.mcp.update(id, patch);
+      if (!updated) throw new Error('MCP 服务器不存在或已被删除');
+      await refreshMcpServers();
+      notify('MCP 服务器配置已更新', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '更新 MCP 服务器失败');
+      notify(`更新 MCP 服务器失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleRemoveMcpServer = async (id: string): Promise<void> => {
+    try {
+      const ok = await window.deskBuddy.mcp.remove(id);
+      if (!ok) throw new Error('MCP 服务器不存在或已被删除');
+      await refreshMcpServers();
+      notify('MCP 服务器已删除', 'success');
+    } catch (error) {
+      const message = messageFromError(error, '删除 MCP 服务器失败');
+      notify(`删除 MCP 服务器失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
+  const handleReconnectMcpServer = async (id: string): Promise<void> => {
+    try {
+      const view = await window.deskBuddy.mcp.reconnect(id);
+      if (!view) throw new Error('MCP 服务器不存在或已被删除');
+      await refreshMcpServers();
+      notify('已发起 MCP 重连', 'info');
+    } catch (error) {
+      const message = messageFromError(error, '重连 MCP 服务器失败');
+      notify(`重连 MCP 服务器失败：${message}`, 'error');
+      throw asError(error, message);
+    }
+  };
+
   const handleRomanceChange = async (enabled: boolean): Promise<void> => {
     const base = bondRef.current;
     const nextBond: BondState = { ...base, romanceEnabled: Boolean(enabled) };
@@ -466,7 +553,7 @@ export function SettingsWindow() {
       <header className="settings-topbar">
         <div className="settings-topbar__left">
           <h1 className="settings-topbar__title">设置</h1>
-          <p className="settings-topbar__hint">管理模型、语音、人格、插件、定时任务与记忆</p>
+          <p className="settings-topbar__hint">管理模型、语音、人格、插件、定时任务、MCP 接入与记忆</p>
         </div>
         <div className="settings-topbar__actions">
           <button
@@ -576,6 +663,7 @@ export function SettingsWindow() {
             pluginSettings={pluginSettings}
             memory={memory}
             schedules={schedules}
+            mcpServers={mcpServers}
             bond={bond}
             speechAvailability={speechAvailability}
             onSaveSettings={handleSaveSettings}
@@ -590,6 +678,10 @@ export function SettingsWindow() {
             onUpdateSchedule={handleUpdateSchedule}
             onRemoveSchedule={handleRemoveSchedule}
             onRunSchedule={handleRunSchedule}
+            onCreateMcpServer={handleCreateMcpServer}
+            onUpdateMcpServer={handleUpdateMcpServer}
+            onRemoveMcpServer={handleRemoveMcpServer}
+            onReconnectMcpServer={handleReconnectMcpServer}
             onRomanceChange={handleRomanceChange}
             disabled={loading}
             saving={saving}

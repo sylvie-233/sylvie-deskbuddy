@@ -13,16 +13,17 @@
   - `apps/editor`：Next.js 16 独立「素材与演出编辑器」（默认 <http://localhost:5180>），不进入桌面运行时；
   - `apps/desktop/config/`：内置演出配置（`performance-pool.json`、`line-templates.json`、`performance/tuning.json`），也是编辑器导出的目标路径；`config/demo-model/` 为示例角色模型包（`model.json` + 5 张占位 PNG，由 `scripts/generate-demo-model.mjs` 生成）；
   - `apps/desktop/assets/`：应用图标与托盘图标；`apps/desktop/scripts/`：`e2e-smoke.mjs`、`generate-icons.mjs`、`generate-demo-model.mjs`；
-  - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集、角色模型包）；
-  - `packages/core`：**纯领域逻辑**（可被编辑器复用）：状态机、心情、关系、演出编排、配置校验与解析、路径安全、文件过滤、设置归一化；
+  - `packages/types`：跨层共享类型契约（插件、会话、事件、角色状态、心情、关系、演出、记忆、设置、IPC、图集、角色模型包、MCP 服务器配置与状态）；
+  - `packages/core`：**纯领域逻辑**（可被编辑器复用）：状态机、心情、关系、演出编排、配置校验与解析、路径安全、文件过滤、设置归一化、MCP 服务器配置归一化/补丁合并/工具名分配；
   - `packages/agent-host`：Agent Harness：插件注册表、工具路由、上下文装配、系统提示词、会话轨迹与确认管理；
   - `packages/llm`：OpenAI 兼容 Chat Completions 客户端（流式解析、Function Calling、统一错误）；
   - `packages/memory`：本地记忆：条目模型、分类、规则召回、人格装配与写入/遗忘规则；
+  - `packages/mcp`：MCP 客户端（JSON-RPC 2.0；stdio 子进程换行 JSON 与 Streamable HTTP/SSE；`initialize` → `tools/list` 分页 → `tools/call`、通知与统一错误映射）；
   - `packages/parser`：文档解析（txt/markdown/pdf/docx/xlsx/csv/pptx）；
   - `packages/speech`：语音抽象（ASR/TTS 接口、浏览器 Web Speech 实现、DeepSeek 云端 TTS/ASR 提供方、mock 提供方、SpeechController）；
-  - `packages/storage`：本地存储适配（设置、API Key 加密、会话、轨迹、记忆、笔记、待办、定时任务、日志、演出配置读取）；
+  - `packages/storage`：本地存储适配（设置、API Key 加密、会话、轨迹、记忆、笔记、待办、定时任务、MCP 服务器配置、日志、演出配置读取）；
   - `packages/phaser`：Phaser 角色表现层（PetGame、PetScene、PetController、演出运行时、占位场景、场景工具）；
-  - `packages/react`：React 基础组件（气泡、聊天面板、工具卡片、弹窗、设置表单与 10 个设置分区、主题样式）；
+  - `packages/react`：React 基础组件（气泡、聊天面板、工具卡片、弹窗、设置表单与 11 个设置分区、主题样式）；
   - `packages/tsconfig` / `packages/eslint-config`：共享 TS 与 ESLint 平面配置；
   - `plugins/file-search`：授权目录内搜索、浏览、打开文件/文件夹；
   - `plugins/document-summary`：读取文档、上传前确认、经宿主模型生成摘要；
@@ -62,7 +63,7 @@ pnpm format              # prettier --write
 
 **进程边界（`docs/技术栈与目录结构规范-v1.md` 第 4 章）**：
 - 主进程 `apps/desktop/src/main`：窗口（宠物窗 / 聊天窗 / 设置窗）、托盘、全局快捷键、窗口位置持久化、设置与加密存储、LLM 客户端、AgentHost、插件执行、文件系统与确认流程、演出配置与图集读取；
-- Preload `apps/desktop/src/preload/index.ts`：通过 `contextBridge` 暴露 `window.deskBuddy`（`platform` / `versions` / `agent` / `memory` / `settings` / `fs` / `pet` / `speech` / `schedule`），不暴露 Node API；
+- Preload `apps/desktop/src/preload/index.ts`：通过 `contextBridge` 暴露 `window.deskBuddy`（`platform` / `versions` / `agent` / `memory` / `settings` / `fs` / `pet` / `speech` / `schedule` / `mcp`），不暴露 Node API；
 - 渲染进程 `apps/desktop/src/renderer`：同一 Vite 入口按 `?window=pet|chat|settings` 渲染对应窗口（`renderer.tsx`），`PetWindow` / `ChatWindow` / `SettingsWindow` + Zustand stores（`stores/{chatStore,bubbleStore,confirmStore}.ts`）+ `components/GlobalConfirmDialog.tsx`；
 - 插件（`plugins/*`）：只依赖 `types` / `core`（及必要的 `storage` / `parser`），不直接接触 Electron；由主进程注入 `PluginContext`、文件系统与模型能力。
 
@@ -70,6 +71,7 @@ pnpm format              # prettier --write
 - `agent:chat-start` / `agent:chat-cancel` / `agent:stream-event` / `agent:invoke-tool` / `agent:get-plugins` / `agent:set-plugin-enabled` / `agent:get-plugin-settings` / `agent:save-plugin-settings` / `agent:get-sessions` / `agent:create-session` / `agent:delete-session` / `agent:get-session` / `agent:confirm` / `agent:confirm-request` / `agent:confirm-resolved` / `agent:get-trace` / `agent:get-performance-config` / `agent:reload-performance-config` / `agent:get-atlas-assets`；
 - `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change` / `pet:reminder`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat` / `trigger-voice` / `voice-hotkey`）；
 - `schedule:*`（list/create/update/remove/run-now/changed）、`chat:run-prompt`（定时任务触发自动对话时由主进程发送到聊天窗）；
+- `mcp:*`（list/create/update/remove/reconnect/changed，`mcp:changed` 仅发送到设置窗）；
 - `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/get-quick-authorize-dirs/list-directory/search-files/open-file/open-folder）、`speech:synthesize` / `speech:transcribe`（主进程调用 DeepSeek `/v1/tools/tts`、`/v1/tools/asr`，返回 `SpeechServiceResult<T>`，API Key 仅留在主进程）。
 - `ipc.ts` 的 `handle/on` 包装会校验 `event.senderFrame.url`（仅信任打包/开发渲染入口），不受信任的 invoke 抛 `untrusted sender`。
 
@@ -145,7 +147,7 @@ pnpm format              # prettier --write
 ### `packages/react`
 
 - 组件：`bubbles.tsx`（气泡；`isBubbleAutoExpirable` 判定自动过期，`streaming`、`pinned` 或 `revealing` 的气泡不自动消失，解除 `pinned` 后按 `durationMs` 重新计时；`resolveBubbleDisplayText` 在 `revealing` 时只展示前 `revealChars` 个字符并显示打字光标，文本增长/流式/逐字时通过 ref 自动滚动到底部，`pinned`/`revealing` 字段来自 `BubbleMessage`）、`ChatPanel.tsx`（聊天面板：空内容未聚焦且未聆听时输入区收起为紧凑单行胶囊 `.db-chat__composer--compact`，聚焦/输入/聆听时展开；自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、Esc 清空或收起、发送后收起输入条、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
-- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx`、`ScheduleSection.tsx` 等，10 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录（支持一键放开主进程枚举的可用盘符根/主目录，立即合并保存，隐藏与系统目录仍被拦截）、插件、定时任务（新建表单：标题、提示词、模式提醒/自动对话、规则一次性/间隔分钟/每日/每周 + 星期选择；任务列表展示规则、启停状态、下次触发、上次结果，支持立即运行/暂停启用/删除）、记忆（仅偏好/事实可编辑，人格统一在「人格」页签维护并提供跳转）；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`mergeAuthorizedDirs`、`buildSaveSettingsRequest` 等纯函数；
+- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx`、`ScheduleSection.tsx`、`McpSection.tsx` 等，11 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录（支持一键放开主进程枚举的可用盘符根/主目录，立即合并保存，隐藏与系统目录仍被拦截）、插件、定时任务（新建表单：标题、提示词、模式提醒/自动对话、规则一次性/间隔分钟/每日/每周 + 星期选择；任务列表展示规则、启停状态、下次触发、上次结果，支持立即运行/暂停启用/删除）、MCP 接入（服务器新建/编辑/启停/自动批准/重连/删除；stdio 命令/参数/环境变量/工作目录或 Streamable HTTP URL/请求头；状态徽标、连接错误与工具列表；「阿里云云效（预设）」仅预填 `npx -y alibabacloud-devops-mcp-server` 与空的 `YUNXIAO_ACCESS_TOKEN=`，不内置令牌）、记忆（仅偏好/事实可编辑，人格统一在「人格」页签维护并提供跳转）；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`mergeAuthorizedDirs`、`buildSaveSettingsRequest` 等纯函数；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`mergeAuthorizedDirs`、`buildSaveSettingsRequest` 等纯函数；
 - 样式：`styles.css`（通用主题）。
 
 ### `plugins/*`
@@ -176,8 +178,9 @@ pnpm format              # prettier --write
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
 - `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；订阅 `pet.onReminder` 显示「提醒：…」气泡并朗读、挥手+开心+sparkle；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读——开启 TTS 且 `speakChatReplies !== false` 时宠物气泡先显示「正在思考…」占位，回复完成后转为 `revealing` 跟随语音逐字显示，聊天窗仍实时流式展示，关闭朗读时保持流式显示；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作，性能短指令的 `perform` + `chunk` + `done` 合并为 done 后生成气泡；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，并在可逐字显示时启动 `BubbleRevealSession`：等待语音开始时显示「…」，`onStart` 后按估算时长每 50ms 推进，收到真实 `onBoundary`（Web Speech 真实边界 / DeepSeek `timeupdate` 估算边界）后改为从真实进度按实测每字时长平滑插值、真实进度落后时暂停等待追上，`onEnd`/`onError`/被抢占/`handle.finished` 时补全全文并解除 `pinned` 按 `speechLingerMs` 重新计时；气泡文本超出最大高度时内部滚动到底部（用户上翻后暂停跟随，回到底部附近恢复）；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
 - `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/唱首歌/转个圈/比个心/挥挥手/拍拍手/害羞一下/摆个pose/伸个懒腰/夸夸我；语音交互：点击麦克风录音后回填输入框；窗口内长按 Alt 240ms 开始说话、松开发送（期间按其他键/失焦/Esc 取消，输入法组词时不触发）；订阅 `pet.onVoiceHotkey` 响应全局快捷键或宠物窗麦克风（点击开始、再按结束，自动发送；流式生成中或加载中则回填输入框并 toast）；订阅 `agent.onRunPrompt` 接收定时任务自动对话（流式生成中提示稍后重试）；Web Speech 静音自然结束后同样按模式自动发送；`deliverRef`/`startVoiceRef`/`stopVoiceRef`/`cancelVoiceRef` 保持事件回调读取最新状态）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
+- `src/main/mcp.ts`：`McpService`（零 Electron 依赖，可单测）：读写 `mcp/servers.json`、最多 20 个服务器；逐个创建 `@deskbuddy/mcp` 客户端并在后台连接（不阻塞启动），失败记 `error` 状态并注销对应插件；为每个启用服务器动态注册插件 `mcp-<serverId>`（manifest 名称 `MCP · <name>`、权限 `network:custom`、卡片 `mcp-result`），工具暴露名 `mcp__<serverId>__<sanitized>`、描述前缀 `[MCP:<name>] `，每服最多 64 个工具（按 `tools/list` 顺序截断）；默认 `requiresConfirmation: !autoApprove`，调用前确认；工具调用经 `client.callTool`（默认超时 60s、可随 `timeoutMs` 配置、支持取消与远程 `isError`），返回 `mcp-result` 卡片（含 serverName/tool/text 等）；隐私模式拒绝（`PERMISSION_DENIED`），未连接/超时/取消/进程退出按统一错误码返回；处理 `notifications/tools/list_changed` 刷新工具与 `onClose` 自动转错误状态；`stop()` 关闭子进程/会话并注销插件；
 - `src/main/scheduler.ts`：`SchedulerService`（零 Electron 依赖，可单测）：从 `schedules/items.json` 加载并校正（过期未触发的一次性任务停用并记录错误、重复任务重算 `nextRunAt`、丢弃非法条目），每 15 秒轮询 `tick(now)` 触发到点任务（单次最多 10 个），串行队列处理 create/update/remove/runNow，上限 50 条，写回存储并广播变更；`reminder` 经 `pet:reminder` 推送宠物窗气泡+朗读+动作，`agent` 经 `windows.runScheduledPrompt` 拉起聊天窗并发送 `chat:run-prompt`（聊天窗忙碌时 toast 提示跳过）；记录 `lastRunAt`/`lastStatus`/`lastError`/`lastMessage`，一次性任务执行后自动停用；
-- `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗（加载并订阅定时任务列表，提供创建/更新/暂停/删除/立即运行回调与 toast）；
+- `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗（加载并订阅定时任务列表与 MCP 服务器列表，提供创建/更新/暂停/删除/立即运行与 MCP 创建/更新/删除/重连回调及 toast）；
 - `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
 - `src/renderer/lib/bubbleReveal.ts`：气泡逐字显示进度纯逻辑（`createBubbleRevealPacer`、`resolveBubbleRevealTarget`、`recordBubbleRevealBoundary`、`capBubbleRevealTarget`）：未收到真实边界按估算时长推进，收到后按真实进度与实测每字时长校准插值；
 - `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
@@ -216,6 +219,7 @@ pnpm format              # prettier --write
 | `notes/*.md` | 笔记（文件名清洗、重名追加 `-2` 等） |
 | `todo/items.json` | 待办 |
 | `schedules/items.json` | 定时任务（`ScheduleItem[]`，含 `lastRunAt` / `lastStatus` / `lastError` / `lastMessage` / `nextRunAt`） |
+| `mcp/servers.json` | MCP 服务器配置（`McpServerConfig[]`，README 示例也兼容 `{ servers }`；含 `env` / `headers` 等敏感值，仅存本机，不写入 settings.json） |
 | `logs/plugin-calls.jsonl` | 插件调用日志（`privacy.logSavingEnabled === false` 时不写） |
 | `window-state.json` | 宠物窗位置与尺寸 |
 
@@ -226,18 +230,19 @@ pnpm format              # prettier --write
 - `privacy.privacyMode`：阻止文档上传（`summarizeDocument` 返回 `PERMISSION_DENIED`）、禁止记忆召回/列举工具（列表过滤 + 调用拒绝）；
 - 文档上传前确认：首次需用户在设置中勾选 `uploadDocumentConfirmed`，或在确认弹窗选择「记住」后由主进程写回设置并广播；默认 `false`；
 - `privacy.logSavingEnabled` 默认 `true`；为 `false` 时跳过插件调用日志写入，会话轨迹仍保留；
+- MCP 服务器配置（含 `env` / `headers` 令牌）只存 `userData/mcp/servers.json`，不进入 `settings.json` 与插件设置；`mcp:changed` 仅推送到设置窗；MCP 工具默认每次调用需用户确认（可对单个服务器开启自动批准），隐私模式下拒绝调用；
 - 渲染进程 IPC 发送者校验（`isTrustedRendererUrl`）；CSP 与导航拦截见 `main/security.ts`。
 
 ## 测试
 
-- 全仓 117 个测试文件 / **1841 项** Vitest 测试：
-  - `packages/core`：366（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本与逐字进度映射工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录、定时任务规则与下次触发计算等）；
+- 全仓 121 个测试文件 / **1887 项** Vitest 测试：
+  - `packages/core`：382（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本与逐字进度映射工具、角色模型校验/关键形/变形器/动作表情混合/口型/物理/动作目录、定时任务规则与下次触发计算、MCP 服务器配置归一化/补丁合并/工具名分配等）；
   - `apps/editor`（`@deskbuddy/editor`）：583（编辑器模型/校验/导出、演出模拟与 core 口径一致性、模型自定义动作、导出辅助等）；
-  - `packages/react`：89（气泡自动过期与 pinned、逐字显示文本/光标/emoji 边界/不自动过期与自动滚动、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条、联网搜索与网页卡片、定时任务设置分区与十页签等）；
+  - `packages/react`：92（气泡自动过期与 pinned、逐字显示文本/光标/emoji 边界/不自动过期与自动滚动、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条、联网搜索与网页卡片、MCP 结果卡片、定时任务与 MCP 设置分区、十一页签等）；
   - `packages/phaser`：107（PetController 直接表演与空回落保护、表现运行时、图集 idle 与新动作占位键与场景工具、程序化动作冒烟、说话口型、Mesh2D 角色模型运行时与回退/调试快照）；
   - `packages/agent-host`：99（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、模型动作目录提示词、ConfirmManager、trace、schema）；
   - `plugins/*`：196（文件检索、文档摘要、笔记、待办、角色表现、记忆、联网搜索与网页读取、定时任务）；
-  - `packages/speech`：129（含 DeepSeek TTS/ASR 客户端与提供方、播放进度 boundary 事件）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：42（含定时任务持久化与容错读取）；`apps/desktop`：47（角色模型加载/缓存与示例模型包校验、气泡 store 逐字字段与非法进度过滤、逐字显示进度估算与真实边界校准、定时任务调度服务）；
+  - `packages/speech`：129（含 DeepSeek TTS/ASR 客户端与提供方、播放进度 boundary 事件）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：45（含定时任务与 MCP 服务器配置持久化与容错读取）；`packages/mcp`：13（stdio 与 Streamable HTTP 客户端、initialize/tools/list/tools/call、通知与错误）；`apps/desktop`：58（角色模型加载/缓存与示例模型包校验、气泡 store 逐字字段与非法进度过滤、逐字显示进度估算与真实边界校准、定时任务调度服务、MCP 服务注册/工具路由/隐私/重连与错误处理）；
 - `apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、角色模型加载/待机呼吸眨眼/自定义 `look_around` 动作（`set_pet_state` 工具触发头转、张嘴、`sparkle` 特效与回待机）/损坏模型回退与截图、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
 
 ## 代码约定
@@ -255,7 +260,8 @@ pnpm format              # prettier --write
 
 - 语音：ASR/TTS 支持浏览器 Web Speech、DeepSeek 云端语音（`/v1/tools/tts`、`/v1/tools/asr`，复用模型 API Key，可在语音设置切换提供方/音色/Base URL）与 mock；`openai-compatible` 旧值仍可解析但视为 `web-speech`；DeepSeek 语音合成不支持语速/音调调节（仅本地音量生效），语音识别为整段录音后转写（单次最长 120 秒、≤8 MiB）；真实麦克风/系统语音与云端语音未自动化测试（E2E 不启用真实语音）；全局快捷键默认 `Alt+V`（Windows 无法注册裸 Alt；对话窗内仍支持长按 Alt 说话，松开发送；全局快捷键按一次开始、再按一次结束并转写发送）；
 - 系统集成：开机自启动（`app.setLoginItemSettings`）与全局快捷键的实际注册效果因平台/环境未自动化覆盖；默认快捷键配置见 `DEFAULT_PET_DISPLAY.shortcut`，注册失败仅警告；
-- 桌面端单元测试覆盖角色模型加载与示例模型包（25 项）；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 342 项单测）；
+- 桌面端单元测试覆盖角色模型加载与示例模型包（25 项）、气泡逐字进度、定时任务调度与 MCP 服务（11 项）等；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 342 项单测）；
+- MCP：支持 stdio（命令/参数/环境变量/工作目录）与 Streamable HTTP（URL/请求头）两种传输；最多 20 个服务器，每服务器最多暴露 64 个工具（超出部分不暴露给模型，可在后续版本增加工具筛选）；服务器配置（含 `env`/`headers`）以明文保存在本机 `mcp/servers.json`，请勿提交到仓库或同步到公有位置；未实现 OAuth 授权、Resources/Prompts 能力与工具参数级审批；npx 启动在 Windows 需 `.cmd` shim（缺失时回退 `shell: true`），首次启动需下载依赖，云效预设默认超时 60 秒；
 - 编辑器导出通过浏览器逐个下载文件（JSON 与 PNG 图集），无 WebP 导出、文件夹/ZIP 打包导出；`asset-mapping.json` 已导出但桌面主进程尚未消费；分层变形为 P2 预留字段，未实现变形编辑；
 - 角色素材：仓库未内置正式图集与立绘，默认使用 Phaser 程序化占位角色；放入符合 `atlas.json` 契约的图集（`DESKBUDDY_ATLAS_DIR`、`userData/atlases` 或图集目录）后自动启用；`apps/desktop/config/demo-model/` 为演示用示例模型包，复制到 `userData/models/` 或设置 `DESKBUDDY_MODEL_DIR` 后加载（E2E 会复制到临时 userData），模型生效时优先于图集/占位角色；
 - 未实现云同步、遥测、多语言（界面与提示词为简体中文）。

@@ -26,6 +26,9 @@ importers:
       '@deskbuddy/llm':
         specifier: workspace:*
         version: link:../../packages/llm
+      '@deskbuddy/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@deskbuddy/memory':
         specifier: workspace:*
         version: link:../../packages/memory
@@ -314,6 +317,37 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(jiti@2.7.0))
+
+  packages/mcp:
+    dependencies:
+      '@deskbuddy/core':
+        specifier: workspace:*
+        version: link:../core
+      '@deskbuddy/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@deskbuddy/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@deskbuddy/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^22.10.5
+        version: 22.20.8
+      eslint:
+        specifier: ^9.18.0
+        version: 9.39.5(jiti@2.7.0)
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.7
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(jiti@2.7.0))
 
   packages/memory:
     dependencies:

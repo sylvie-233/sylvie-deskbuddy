@@ -14,3 +14,4 @@ export type * from './performanceContent';
 export type * from './events';
 export type * from './ipc';
 export type * from './schedule';
+export type * from './mcp';

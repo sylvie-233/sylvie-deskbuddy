@@ -70,6 +70,11 @@ class AppController {
       // 忽略退出阶段异常
     }
     try {
+      void this.services.mcp.stop().catch(() => undefined);
+    } catch {
+      // 忽略退出阶段异常
+    }
+    try {
       this.services.host.dispose();
     } catch {
       // 忽略退出阶段异常
@@ -112,6 +117,13 @@ class AppBootstrap {
       },
       onChanged: (items) => {
         this.services.broadcast(IPC_CHANNELS.scheduleChanged, items);
+      },
+    });
+
+    // MCP 服务器状态/工具变化时仅通知设置窗（配置含 env/headers，不向其他窗口广播）
+    this.services.mcp.setHandlers({
+      onChange: (servers) => {
+        this.windows.sendToSettings(IPC_CHANNELS.mcpChanged, servers);
       },
     });
 

@@ -2,6 +2,9 @@ import { useId, useState } from 'react';
 import type {
   AppSettingsWithoutSecrets,
   BondState,
+  McpServerInput,
+  McpServerPatch,
+  McpServerView,
   MemoryEntry,
   MemorySaveInput,
   PersonalitySettings,
@@ -25,6 +28,7 @@ import {
   PrivacySection,
   SpeechSettingsSection,
 } from './basicSections';
+import { McpSection } from './McpSection';
 import { MemorySection } from './MemorySection';
 import { PluginsSection } from './PluginsSection';
 import { ScheduleSection } from './ScheduleSection';
@@ -62,6 +66,12 @@ export interface SettingsPanelProps {
   onUpdateSchedule?: (id: string, patch: SchedulePatch) => void | Promise<void>;
   onRemoveSchedule?: (id: string) => void | Promise<void>;
   onRunSchedule?: (id: string) => void | Promise<void>;
+  /** MCP 服务器列表与操作（设置页「MCP 接入」分区） */
+  mcpServers?: McpServerView[];
+  onCreateMcpServer?: (input: McpServerInput) => void | Promise<void>;
+  onUpdateMcpServer?: (id: string, patch: McpServerPatch) => void | Promise<void>;
+  onRemoveMcpServer?: (id: string) => void | Promise<void>;
+  onReconnectMcpServer?: (id: string) => void | Promise<void>;
   disabled?: boolean;
   saving?: boolean;
   defaultTab?: SettingsTab;
@@ -80,6 +90,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'dirs', label: '授权目录' },
   { id: 'plugins', label: '插件' },
   { id: 'schedule', label: '定时任务' },
+  { id: 'mcp', label: 'MCP 接入' },
   { id: 'memory', label: '记忆' },
 ];
 
@@ -113,6 +124,11 @@ export function SettingsPanel({
   onUpdateSchedule,
   onRemoveSchedule,
   onRunSchedule,
+  mcpServers,
+  onCreateMcpServer,
+  onUpdateMcpServer,
+  onRemoveMcpServer,
+  onReconnectMcpServer,
   disabled = false,
   saving = false,
   defaultTab = 'model',
@@ -345,6 +361,17 @@ export function SettingsPanel({
               onUpdate={onUpdateSchedule ?? noop}
               onRemove={onRemoveSchedule ?? noop}
               onRunNow={onRunSchedule ?? noop}
+            />
+          ) : null}
+
+          {activeTab === 'mcp' ? (
+            <McpSection
+              servers={Array.isArray(mcpServers) ? mcpServers : []}
+              disabled={disabled}
+              onCreate={onCreateMcpServer ?? noop}
+              onUpdate={onUpdateMcpServer ?? noop}
+              onRemove={onRemoveMcpServer ?? noop}
+              onReconnect={onReconnectMcpServer ?? noop}
             />
           ) : null}
 

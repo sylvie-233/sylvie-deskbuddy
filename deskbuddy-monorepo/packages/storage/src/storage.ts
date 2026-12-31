@@ -6,6 +6,7 @@ import type {
   AppSettingsWithoutSecrets,
   BondState,
   ChatSession,
+  McpServerConfig,
   MemoryEntry,
   NoteData,
   NoteListData,
@@ -26,6 +27,7 @@ import {
 } from './fsUtils';
 import {
   isBondState,
+  isMcpServerConfig,
   isMemoryEntry,
   isPluginCallLog,
   isScheduleItem,
@@ -653,6 +655,35 @@ export class LocalStorage {
       throw new Error('定时任务条目必须为数组');
     }
     await writeFileAtomic(this.schedulesPath, stringifyJson(items));
+  }
+
+  // ---------------------------------------------------------------------------
+  // MCP 服务器配置
+  // ---------------------------------------------------------------------------
+
+  private get mcpServersPath(): string {
+    return this.userDataPath('mcp', 'servers.json');
+  }
+
+  /** 读取 MCP 服务器配置；兼容 `{ servers: [...] }` 与裸数组，损坏时返回 [] */
+  async readMcpServers(): Promise<McpServerConfig[]> {
+    const value = await readJsonValue(this.mcpServersPath);
+    let list: unknown[];
+    if (Array.isArray(value)) {
+      list = value;
+    } else if (isRecord(value) && Array.isArray(value.servers)) {
+      list = value.servers;
+    } else {
+      return [];
+    }
+    return list.filter(isMcpServerConfig);
+  }
+
+  async writeMcpServers(servers: McpServerConfig[]): Promise<void> {
+    if (!Array.isArray(servers)) {
+      throw new Error('MCP 服务器配置必须为数组');
+    }
+    await writeFileAtomic(this.mcpServersPath, stringifyJson(servers));
   }
 
   // ---------------------------------------------------------------------------

@@ -19,6 +19,9 @@ import type {
   InvokeToolRequest,
   MemoryCategory,
   MemoryEntry,
+  McpServerInput,
+  McpServerPatch,
+  McpServerView,
   MemorySaveInput,
   MoodState,
   OpenPathData,
@@ -290,6 +293,26 @@ const api: DesktopApi = {
     },
     onRunPrompt(listener: (payload: ScheduleFiredPayload) => void): () => void {
       return subscribe<ScheduleFiredPayload>(IPC_CHANNELS.chatRunPrompt, listener);
+    },
+  },
+  mcp: {
+    list(): Promise<McpServerView[]> {
+      return invoke<McpServerView[]>(IPC_CHANNELS.mcpList);
+    },
+    create(input: McpServerInput): Promise<McpServerView> {
+      return invoke<McpServerView>(IPC_CHANNELS.mcpCreate, input);
+    },
+    update(id: string, patch: McpServerPatch): Promise<McpServerView | null> {
+      return invoke<McpServerView | null>(IPC_CHANNELS.mcpUpdate, id, patch);
+    },
+    remove(id: string): Promise<boolean> {
+      return invoke<boolean>(IPC_CHANNELS.mcpRemove, id);
+    },
+    reconnect(id: string): Promise<McpServerView | null> {
+      return invoke<McpServerView | null>(IPC_CHANNELS.mcpReconnect, id);
+    },
+    onChanged(listener: (servers: McpServerView[]) => void): () => void {
+      return subscribe<McpServerView[]>(IPC_CHANNELS.mcpChanged, listener);
     },
   },
   schedule: {

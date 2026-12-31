@@ -9,6 +9,7 @@ import type { ConfirmDecision, ConfirmRequest, PluginResult, PluginSummary } fro
 import type { ChatSession, SessionEvent, SessionMeta } from './session';
 import type { SaveSettingsRequest, SettingsSnapshot, AppSettingsWithoutSecrets } from './settings';
 import type { PetStateChangePayload } from './events';
+import type { McpApi } from './mcp';
 import type { ScheduleApi, ScheduleFiredPayload } from './schedule';
 import type { SpeechApi } from './speech';
 import type { MoodState } from './mood';
@@ -156,4 +157,5 @@ export interface DesktopApi {
   pet: PetApi;
   speech: SpeechApi;
   schedule: ScheduleApi;
+  mcp: McpApi;
 }

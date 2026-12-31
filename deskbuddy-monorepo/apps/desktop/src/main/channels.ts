@@ -56,6 +56,14 @@ export const IPC_CHANNELS = {
   /** 主进程 → 聊天窗：定时任务触发自动对话 */
   chatRunPrompt: 'chat:run-prompt',
 
+  // mcp（MCP 服务器接入）
+  mcpList: 'mcp:list',
+  mcpCreate: 'mcp:create',
+  mcpUpdate: 'mcp:update',
+  mcpRemove: 'mcp:remove',
+  mcpReconnect: 'mcp:reconnect',
+  mcpChanged: 'mcp:changed',
+
   // memory
   memoryList: 'memory:list',
   memorySave: 'memory:save',

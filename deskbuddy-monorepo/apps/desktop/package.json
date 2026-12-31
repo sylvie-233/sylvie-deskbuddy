@@ -25,6 +25,7 @@
     "@deskbuddy/agent-host": "workspace:*",
     "@deskbuddy/core": "workspace:*",
     "@deskbuddy/llm": "workspace:*",
+    "@deskbuddy/mcp": "workspace:*",
     "@deskbuddy/memory": "workspace:*",
     "@deskbuddy/parser": "workspace:*",
     "@deskbuddy/phaser": "workspace:*",

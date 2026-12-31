@@ -42,6 +42,7 @@ export type CardKind =
   | 'memory-list'
   | 'web-search'
   | 'web-page'
+  | 'mcp-result'
   | 'error'
   | 'generic';
 
@@ -192,6 +193,8 @@ const CARD_TYPE_MAP: Record<string, CardKind> = {
   'search-results': 'web-search',
   'web-page': 'web-page',
   'web-page-content': 'web-page',
+  'mcp-result': 'mcp-result',
+  'mcp-tool-result': 'mcp-result',
 };
 
 function normalizeCardType(cardType: unknown): string {
@@ -306,6 +309,10 @@ function resolveByPlugin(
     }
     return null;
   }
+  if (pluginId.startsWith('mcp-')) {
+    if (typeof record.text === 'string' && typeof record.tool === 'string') return 'mcp-result';
+    return null;
+  }
   return null;
 }
 
@@ -323,6 +330,13 @@ function resolveByData(data: unknown, hasSummary: boolean): CardKind {
   if (Array.isArray(data.notes)) return 'note-list';
   if (Array.isArray(data.results) && typeof data.query === 'string') return 'web-search';
   if (typeof data.finalUrl === 'string' && typeof data.text === 'string') return 'web-page';
+  if (
+    typeof data.text === 'string' &&
+    typeof data.serverName === 'string' &&
+    typeof data.tool === 'string'
+  ) {
+    return 'mcp-result';
+  }
   if (hasSummary) return 'document-summary';
   if (Array.isArray(data.entries)) {
     if (typeof data.path === 'string') return 'directory-list';
@@ -1457,6 +1471,29 @@ function extractMemoryEntriesFromData(data: unknown): MemoryEntry[] {
   return [];
 }
 
+export interface McpResultCardProps {
+  data: Record<string, unknown>;
+  className?: string;
+}
+
+/** MCP 工具调用结果卡片：展示服务器、原始工具名与文本输出 */
+export function McpResultCard({ data, className }: McpResultCardProps) {
+  const serverName = typeof data.serverName === 'string' && data.serverName ? data.serverName : 'MCP';
+  const tool = typeof data.tool === 'string' ? data.tool : '';
+  const text = typeof data.text === 'string' ? data.text : '';
+  const isError = data.isError === true;
+  return (
+    <section className={cx('db-card db-mcp-card', className)} aria-label="MCP 工具结果">
+      <header className="db-mcp-card__head">
+        <span className="db-mcp-card__server">{serverName}</span>
+        {tool ? <code className="db-mcp-card__tool">{tool}</code> : null}
+        {isError ? <span className="db-badge db-badge--error">工具返回错误</span> : null}
+      </header>
+      <pre className="db-mcp-card__text">{text.length > 0 ? text : '（无输出）'}</pre>
+    </section>
+  );
+}
+
 /**
  * 工具结果卡片分发器：根据插件/工具/结果数据选择具体卡片，
  * 未提供的回调通过 onInvokeTool 回退到对应内置工具。
@@ -1642,6 +1679,9 @@ export function ToolResultCard({
       break;
     case 'web-page':
       content = <WebPageCard data={toWebPageData(result.data)} />;
+      break;
+    case 'mcp-result':
+      content = <McpResultCard data={isRecord(result.data) ? result.data : {}} />;
       break;
     case 'generic':
     default:

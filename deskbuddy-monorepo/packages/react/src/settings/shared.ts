@@ -34,6 +34,7 @@ export type SettingsTab =
   | 'dirs'
   | 'plugins'
   | 'schedule'
+  | 'mcp'
   | 'memory';
 
 /** 闲置降频阈值范围（毫秒） */

@@ -4,6 +4,8 @@ import { createId, isRecord, toAppError } from '@deskbuddy/core';
 import type {
   AgentStreamEvent,
   ChatRequest,
+  McpServerInput,
+  McpServerPatch,
   PluginResult,
   ScheduleInput,
   SchedulePatch,
@@ -292,6 +294,20 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   );
   handle(IPC_CHANNELS.scheduleRunNow, (_event, id: unknown) =>
     services.scheduler.runNow(asId(id)),
+  );
+
+  // ── MCP（外部 MCP 服务器接入）──────────────────────────────
+
+  handle(IPC_CHANNELS.mcpList, () => services.mcp.list());
+  handle(IPC_CHANNELS.mcpCreate, (_event, input: unknown) =>
+    services.mcp.create(input as McpServerInput),
+  );
+  handle(IPC_CHANNELS.mcpUpdate, (_event, id: unknown, patch: unknown) =>
+    services.mcp.update(asId(id), patch as McpServerPatch),
+  );
+  handle(IPC_CHANNELS.mcpRemove, (_event, id: unknown) => services.mcp.remove(asId(id)));
+  handle(IPC_CHANNELS.mcpReconnect, (_event, id: unknown) =>
+    services.mcp.reconnect(asId(id)),
   );
 
   // ── Settings ─────────────────────────────────────────────

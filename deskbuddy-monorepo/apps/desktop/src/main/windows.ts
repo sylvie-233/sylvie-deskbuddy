@@ -456,6 +456,17 @@ export class WindowManager {
     win.focus();
   }
 
+  /** 仅向设置窗发送事件（MCP 配置含 env/headers，避免广播到其他窗口） */
+  sendToSettings(channel: string, payload: unknown): void {
+    const win = this.settingsWindow;
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    try {
+      win.webContents.send(channel, payload);
+    } catch {
+      // 忽略发送失败
+    }
+  }
+
   // ── 发送方窗口操作 ───────────────────────────────────────
 
   hideSenderWindow(contents: WebContents): void {

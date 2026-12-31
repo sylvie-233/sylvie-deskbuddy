@@ -874,6 +874,37 @@ describe('cards', () => {
         message: 'ok',
       }),
     ).toBe('web-page');
+
+    const mcpHtml = renderToStaticMarkup(
+      <ToolResultCard
+        pluginId="mcp-yunxiao"
+        tool="mcp__yunxiao__list_projects"
+        result={{
+          ...toolResult('mcp__yunxiao__list_projects', {
+            serverId: 'yunxiao',
+            serverName: '阿里云云效',
+            tool: 'list_projects',
+            exposedTool: 'mcp__yunxiao__list_projects',
+            text: '项目A\n项目B',
+            isError: false,
+          }),
+          cardType: 'mcp-result',
+        }}
+      />,
+    );
+    expect(mcpHtml).toContain('data-card-kind="mcp-result"');
+    expect(mcpHtml).toContain('db-mcp-card');
+    expect(mcpHtml).toContain('阿里云云效');
+    expect(mcpHtml).toContain('list_projects');
+    expect(mcpHtml).toContain('项目A');
+    expect(
+      resolveCardKind('mcp-yunxiao', 'mcp__yunxiao__list_projects', {
+        ok: true,
+        tool: 'mcp__yunxiao__list_projects',
+        data: { serverName: '阿里云云效', tool: 'list_projects', text: 'x' },
+        message: 'ok',
+      }),
+    ).toBe('mcp-result');
   });
 
   it('renders ToolResultCard error and generic fallbacks', () => {
