@@ -1212,6 +1212,7 @@
 }
 
 .db-chat__composer--compact .db-chat__input-row {
+  flex-direction: row;
   align-items: center;
   gap: 4px;
   padding: 2px 4px 2px 14px;
@@ -1251,6 +1252,10 @@
 .db-chat__composer--compact .db-chat__footer-hint,
 .db-chat__composer--compact .db-chat__send {
   display: none;
+}
+
+.db-chat__composer--compact .db-chat__composer-actions {
+  margin-left: auto;
 }
 
 .db-chat__composer--compact .db-chat__mic {
