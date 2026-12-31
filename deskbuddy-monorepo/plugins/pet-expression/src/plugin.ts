@@ -40,7 +40,7 @@ const SET_PET_STATE_TOOL: ToolDefinition = {
         type: 'string',
         enum: [...PET_ACTIONS],
         description:
-          '可选角色动作：dance 跳舞、jump 跳跃、spin 转圈、heart 比心、wave 挥手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉等',
+          '可选角色动作：dance 跳舞、sing 唱歌、jump 跳跃、spin 转圈、heart 比心、wave 挥手、clap 拍手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉、shy 害羞、pose 摆造型、backflip 翻跟头、think 思考、cry 哭、angry 生气、eat 吃东西、salute 敬礼、sneeze 打喷嚏等',
       },
       intensity: {
         type: 'number',
