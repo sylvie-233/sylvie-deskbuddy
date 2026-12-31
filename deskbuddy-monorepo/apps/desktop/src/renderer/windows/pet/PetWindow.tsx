@@ -118,15 +118,21 @@ async function readAtlasAssetsSafe(): Promise<AtlasAssetsPayload | null> {
   }
 }
 
-/** 读取角色模型包；preload 尚未提供该方法或调用失败时回退 null */
-async function readCharacterModelSafe(): Promise<CharacterModelPayload | null> {
+interface CharacterModelReadResult {
+  /** false 表示 preload 未提供接口或调用失败；与「确实没有配置模型」（ok=true, payload=null）区分 */
+  ok: boolean;
+  payload: CharacterModelPayload | null;
+}
+
+/** 读取角色模型包；调用失败时 ok=false，避免刷新时把临时错误误当成模型被移除 */
+async function readCharacterModelSafe(): Promise<CharacterModelReadResult> {
   try {
     const agent = window.deskBuddy?.agent;
-    if (!agent || typeof agent.getCharacterModel !== 'function') return null;
+    if (!agent || typeof agent.getCharacterModel !== 'function') return { ok: false, payload: null };
     const payload = await agent.getCharacterModel();
-    return payload ?? null;
+    return { ok: true, payload: payload ?? null };
   } catch {
-    return null;
+    return { ok: false, payload: null };
   }
 }
 
@@ -681,8 +687,8 @@ export function PetWindow() {
         ]);
       if (disposed) return;
       logAtlasDiagnostics(atlasResult);
-      logCharacterModelDiagnostics(modelResult);
-      const initialModel = isValidCharacterModelPayload(modelResult) ? modelResult : null;
+      logCharacterModelDiagnostics(modelResult.payload);
+      const initialModel = isValidCharacterModelPayload(modelResult.payload) ? modelResult.payload : null;
 
       if (snapshotResult?.settings) {
         settingsRef.current = snapshotResult.settings;
@@ -854,8 +860,11 @@ export function PetWindow() {
 
       const reloadCharacterModel = async (): Promise<void> => {
         const seq = ++modelReloadSeq;
-        const payload = await readCharacterModelSafe();
+        const result = await readCharacterModelSafe();
         if (disposed || seq !== modelReloadSeq) return;
+        // 读取失败时保留当前模型，不触发重建，等待下一次广播或手动重载
+        if (!result.ok) return;
+        const payload = result.payload;
         logCharacterModelDiagnostics(payload);
         const nextModel = isValidCharacterModelPayload(payload) ? payload : null;
         const signature = characterModelSignature(nextModel);
@@ -1217,6 +1226,8 @@ export function PetWindow() {
             void reloadCharacterModel().catch(() => undefined);
           }),
         );
+        // 订阅建立前可能已发生模型重载广播：补一次读取，签名一致时为空操作
+        void reloadCharacterModel().catch(() => undefined);
       }
 
       // 每 500ms 驱动一次运行时 tick（超时回落与长任务进度）
