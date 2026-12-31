@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import type { FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import type { AppError, ChatMessage, ErrorCode } from '@deskbuddy/types';
 import { CloseIcon, MicIcon, MicOffIcon, PlusIcon, SendIcon, SparkleIcon, StopIcon } from './icons';
 
@@ -119,6 +119,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
   const prevMessageCountRef = useRef(0);
   const [nearBottom, setNearBottom] = useState(true);
@@ -177,6 +178,29 @@ export function ChatPanel({
     node.style.height = `${next}px`;
   }, [input, compact]);
 
+  // 焦点留在输入区任意控件（输入框、快捷按钮、麦克风等）时保持展开，避免点击/键盘切换时按钮被隐藏
+  const handleComposerFocus = () => {
+    setFocused(true);
+  };
+
+  const handleComposerBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next && composerRef.current?.contains(next)) return;
+    setFocused(false);
+  };
+
+  // 发送后收起输入条：让输入区内的焦点主动离开，紧凑态随之恢复
+  const blurComposerFocus = () => {
+    try {
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      if (active instanceof HTMLElement && composerRef.current?.contains(active)) {
+        active.blur();
+      }
+    } catch {
+      // 忽略失焦异常
+    }
+  };
+
   const handleScroll = () => {
     const node = listRef.current;
     if (!node) return;
@@ -208,7 +232,7 @@ export function ChatPanel({
     if (!canSend || streaming) return;
     onSend();
     // 发送后收起输入条，把视线还给对话内容
-    textareaRef.current?.blur();
+    blurComposerFocus();
   };
 
   // 点击紧凑输入条空白处时聚焦输入框
@@ -226,6 +250,8 @@ export function ChatPanel({
     if (text.length === 0) return;
     if (onQuickAction) {
       onQuickAction(text);
+      // 发送后收起输入条；仅在焦点仍位于输入区内时主动失焦
+      blurComposerFocus();
     } else {
       onInputChange(text);
       try {
@@ -287,6 +313,7 @@ export function ChatPanel({
                       key={`${item.label}-${index}`}
                       type="button"
                       className="db-chat__quick-action"
+                      onMouseDown={(event) => event.preventDefault()}
                       onClick={() => handleQuickAction(item.prompt)}
                       disabled={disabled || streaming}
                       title={item.prompt}
@@ -386,8 +413,11 @@ export function ChatPanel({
       ) : null}
 
       <div
+        ref={composerRef}
         className={cx('db-chat__composer', compact && 'db-chat__composer--compact')}
         data-compact={compact ? 'true' : 'false'}
+        onFocus={handleComposerFocus}
+        onBlur={handleComposerBlur}
       >
         {listening ? (
           <div className="db-chat__listening" role="status" aria-live="polite">
@@ -402,6 +432,7 @@ export function ChatPanel({
                 key={`${item.label}-${index}`}
                 type="button"
                 className="db-chat__quick-action"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => handleQuickAction(item.prompt)}
                 disabled={disabled || streaming}
                 title={item.prompt}
@@ -418,8 +449,6 @@ export function ChatPanel({
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
             placeholder={placeholder}
             rows={compact ? 1 : 2}
             disabled={disabled}
@@ -464,7 +493,10 @@ export function ChatPanel({
               <button
                 type="button"
                 className="db-btn db-btn--primary db-chat__send"
-                onClick={onSend}
+                onClick={() => {
+                  onSend();
+                  blurComposerFocus();
+                }}
                 disabled={!canSend}
                 aria-label="发送消息"
                 title="发送消息（Enter）"
