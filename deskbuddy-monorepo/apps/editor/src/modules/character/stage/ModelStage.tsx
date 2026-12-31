@@ -21,6 +21,7 @@ import {
   type CharacterParameterLayerSnapshot,
   type CharacterPoseResult,
   type CompiledCharacterModel,
+  type PhysicsSimulatorSnapshot,
   type PoseBuffers,
 } from '@deskbuddy/core';
 import {
@@ -761,6 +762,7 @@ export default function ModelStage({
       let debugBlinkActive = false;
       let debugParameters: Record<string, number> | null = null;
       let debugLayers: CharacterParameterLayerSnapshot | null = null;
+      let debugPhysicsStates: PhysicsSimulatorSnapshot[] = [];
       const handle = playerRef.current;
       if (handle) {
         const update = handle.player.update(dt);
@@ -772,6 +774,7 @@ export default function ModelStage({
         debugBlinkActive = handle.player.blinkActive;
         debugParameters = update.parameters;
         debugLayers = update.layers;
+        debugPhysicsStates = handle.player.physicsStates.map((state) => ({ ...state }));
         if (update.events.length > 0) {
           const ui = useCharacterUiStore.getState();
           for (const event of update.events) {
@@ -834,6 +837,9 @@ export default function ModelStage({
         debugBlinkActive = blink.active;
         debugParameters = composed.parameters;
         debugLayers = composed.layers;
+        debugPhysicsStates = (physicsSimRef.current?.simulator.snapshot() ?? []).map((state) => ({
+          ...state,
+        }));
       } else {
         const mouth = updateManualMouth();
         const blink = updateManualBlink();
@@ -849,6 +855,9 @@ export default function ModelStage({
         debugBlinkActive = blink.active;
         debugParameters = composed.parameters;
         debugLayers = composed.layers;
+        debugPhysicsStates = (physicsSimRef.current?.simulator.snapshot() ?? []).map((state) => ({
+          ...state,
+        }));
       }
 
       if (
@@ -867,6 +876,7 @@ export default function ModelStage({
           blinkActive: debugBlinkActive,
           parameters: { ...debugParameters },
           layers: cloneLayerSnapshot(debugLayers),
+          physicsStates: debugPhysicsStates,
         });
       }
 

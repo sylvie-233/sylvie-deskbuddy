@@ -63,6 +63,12 @@ function buildDraft(entry: CharacterPhysicsEntry): PhysicsDraft {
   };
 }
 
+function formatDebugNumber(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  const rounded = Math.round(value * 10000) / 10000;
+  return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
 function parseDraftNumber(text: string): number {
   const trimmed = text.trim();
   if (trimmed.length === 0) return Number.NaN;
@@ -93,6 +99,9 @@ export default function PhysicsPropertiesCard() {
   const select = useEditorStore((state) => state.select);
   const updateProject = useEditorStore((state) => state.updateProject);
   const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
+  const previewDebug = useCharacterUiStore((state) => state.previewDebug);
+  const showLayerDebug = useCharacterUiStore((state) => state.showLayerDebug);
+  const setShowLayerDebug = useCharacterUiStore((state) => state.setShowLayerDebug);
 
   const document = project.characterModel.document;
   const entry =
@@ -153,6 +162,7 @@ export default function PhysicsPropertiesCard() {
   const outputSet = new Set(document.physics.map((item) => item.output));
   const suggestInput = suggestPhysicsInputParameter(document, fields, entry.id);
   const canAddInput = draft.inputs.length < MAX_PHYSICS_INPUTS && suggestInput !== '';
+  const livePhysicsState = previewDebug?.physicsStates.find((state) => state.id === entry.id);
 
   const resetDraft = () => {
     const latest = useEditorStore
@@ -503,6 +513,30 @@ export default function PhysicsPropertiesCard() {
             ))}
           </ul>
         ) : null}
+        <div className="char-physics-live" aria-label="物理实时状态">
+          <span className="char-field__label">实时调试 x/v</span>
+          {livePhysicsState ? (
+            <span className="char-tag char-tag--ok" data-testid="physics-live-state">
+              x {formatDebugNumber(livePhysicsState.x)} · v {formatDebugNumber(livePhysicsState.v)}
+            </span>
+          ) : (
+            <span className="char-muted">
+              {showLayerDebug
+                ? '当前预览模式暂无物理状态（切换待机/动作播放或手动预览）'
+                : '开启「层级调试」后在预览中实时刷新 x/v'}
+            </span>
+          )}
+          {!showLayerDebug ? (
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => setShowLayerDebug(true)}
+              title="在舞台右上角显示参数层与物理 x/v 调试面板"
+            >
+              开启层级调试
+            </button>
+          ) : null}
+        </div>
         {formError ? (
           <p className="char-field__error" role="alert">
             {formError}

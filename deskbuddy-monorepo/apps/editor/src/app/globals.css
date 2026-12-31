@@ -7466,6 +7466,56 @@ input[type='range'] {
   color: var(--text-3);
 }
 
+.char-layer-debug__physics {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.char-layer-debug__physics-list {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+}
+
+.char-layer-debug__physics-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.char-layer-debug__physics-bar {
+  flex: 0 0 54px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.2));
+  overflow: hidden;
+}
+
+.char-layer-debug__physics-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent, #4d7cff);
+  border-radius: 3px;
+}
+
+.char-physics-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
 .char-layer-debug__hint {
   margin: 6px 0 0;
   color: var(--text-3);

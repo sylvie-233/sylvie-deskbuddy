@@ -12,6 +12,14 @@ export interface PhysicsState {
   v: number;
 }
 
+/** 物理项实时状态快照（编辑器调试面板 / x、v 可视化） */
+export interface PhysicsSimulatorSnapshot {
+  id: string;
+  output: string;
+  x: number;
+  v: number;
+}
+
 interface CompiledPhysicsInput {
   def: CharacterParameterDef;
   weight: number;
@@ -93,6 +101,19 @@ export class PhysicsSimulator {
   getState(index: number): Readonly<PhysicsState> | null {
     const state = this.states[index];
     return state ? { x: state.x, v: state.v } : null;
+  }
+
+  /** 返回所有物理项的 id/output 与当前 x/v（新数组，供调试展示） */
+  snapshot(): PhysicsSimulatorSnapshot[] {
+    return this.entries.map((entry, index) => {
+      const state = this.states[index];
+      return {
+        id: entry.id,
+        output: entry.outputDef.id,
+        x: state?.x ?? 0,
+        v: state?.v ?? 0,
+      };
+    });
   }
 
   /**

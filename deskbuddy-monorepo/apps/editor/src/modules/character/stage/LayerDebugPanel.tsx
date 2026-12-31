@@ -46,6 +46,11 @@ export default function LayerDebugPanel() {
     for (const def of document.parameters) map.set(def.id, def.label || def.id);
     return map;
   }, [document.parameters]);
+  const physicsNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of document.physics) map.set(entry.id, entry.name || entry.id);
+    return map;
+  }, [document.physics]);
 
   if (!showLayerDebug) return null;
 
@@ -140,6 +145,33 @@ export default function LayerDebugPanel() {
               </li>
             ))}
           </ul>
+          {debug && debug.physicsStates.length > 0 ? (
+            <div className="char-layer-debug__physics">
+              <span className="char-layer-debug__title">物理状态 x/v</span>
+              <ul className="char-layer-debug__physics-list">
+                {debug.physicsStates.map((physicsState) => {
+                  const ratio = Math.min(1, Math.max(0, (physicsState.x + 1) / 2));
+                  return (
+                    <li key={physicsState.id} className="char-layer-debug__physics-row">
+                      <span className="char-layer-debug__name" title={physicsState.id}>
+                        {physicsNames.get(physicsState.id) ?? physicsState.id} →{' '}
+                        {parameterLabels.get(physicsState.output) ?? physicsState.output}
+                      </span>
+                      <span className="char-layer-debug__value">
+                        x {formatNumber(physicsState.x)} · v {formatNumber(physicsState.v)}
+                      </span>
+                      <span
+                        className="char-layer-debug__physics-bar"
+                        title={`x = ${formatNumber(physicsState.x)}（归一化范围 -1 ~ 1）`}
+                      >
+                        <span style={{ width: `${ratio * 100}%` }} />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
           <p className="char-layer-debug__hint">
             优先级：基础/滑杆 → 待机 → 表情 → 动作 → 物理 → 口型 → 眨眼 → clamp（与桌面 core 一致）；加粗标签为最终生效来源。
           </p>

@@ -26,7 +26,7 @@ import {
 } from './expressionMixer';
 import { SpeakingMouthState } from './mouth';
 import { AutoBlinkState } from './blink';
-import { PhysicsSimulator } from './physics';
+import { PhysicsSimulator, type PhysicsSimulatorSnapshot } from './physics';
 import {
   compileCharacterModel,
   createPoseBuffers,
@@ -178,6 +178,11 @@ export class CharacterParameterState {
       totalDurationMs: action.totalDurationMs,
       weight: computeMotionFadeWeight(action.elapsedMs, action.motion),
     };
+  }
+
+  /** 物理项实时 x/v 快照（调试用） */
+  get physicsStates(): readonly PhysicsSimulatorSnapshot[] {
+    return this.physics.snapshot();
   }
 
   get blinkActiveState(): boolean {

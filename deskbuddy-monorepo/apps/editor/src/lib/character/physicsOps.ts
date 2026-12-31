@@ -119,7 +119,10 @@ export function physicsToFields(entry: CharacterPhysicsEntry): PhysicsFields {
   return {
     id: entry.id,
     name: entry.name ?? '',
-    inputs: entry.inputs.map((input) => ({ parameter: input.parameter, weight: input.weight })),
+    inputs: (Array.isArray(entry.inputs) ? entry.inputs : []).map((input) => ({
+      parameter: typeof input?.parameter === 'string' ? input.parameter : '',
+      weight: typeof input?.weight === 'number' ? input.weight : Number.NaN,
+    })),
     output: entry.output,
     stiffness: entry.stiffness ?? DEFAULT_PHYSICS_STIFFNESS,
     damping: entry.damping ?? DEFAULT_PHYSICS_DAMPING,

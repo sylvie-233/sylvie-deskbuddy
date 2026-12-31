@@ -518,6 +518,13 @@ export type {
   UpdateExpressionSuccess,
 } from './character/expressionOps';
 
+export { analyzePhysicsConflicts, collectEditorPhysicsPanelIssues } from './character/physicsAnalysis';
+export type {
+  PhysicsConflictCode,
+  PhysicsConflictIssue,
+  PhysicsConflictSeverity,
+} from './character/physicsAnalysis';
+
 export {
   DEFAULT_PHYSICS_DAMPING,
   DEFAULT_PHYSICS_GRAVITY,

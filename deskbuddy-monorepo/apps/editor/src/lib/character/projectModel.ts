@@ -21,6 +21,7 @@ import {
   validateCharacterModel,
 } from '@deskbuddy/core';
 import { EDITOR_FORMAT_VERSION } from '../constants';
+import { collectEditorPhysicsPanelIssues } from './physicsAnalysis';
 
 /** 工程内嵌的图片（dataUrl 供 Canvas / WebGL 预览与 ZIP 导出使用） */
 export interface CharacterProjectImage {
@@ -460,6 +461,16 @@ export function validateCharacterModelProject(
         path: 'characterModel.images',
       });
     }
+  }
+
+  // 物理冲突补充：core 未覆盖的 Expression 驱动与稳定性警告（路径可定位到物理项）
+  for (const issue of collectEditorPhysicsPanelIssues(project.document)) {
+    issues.push({
+      severity: issue.severity === 'error' ? 'error' : 'warn',
+      code: issue.code,
+      message: issue.message,
+      path: `characterModel.document.${issue.path}`,
+    });
   }
 
   return issues;

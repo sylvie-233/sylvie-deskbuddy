@@ -555,6 +555,31 @@ describe('PhysicsSimulator', () => {
     expect(sim.getState(0)?.x ?? 0).toBeGreaterThan(0);
   });
 
+  it('snapshot 暴露每项 id/output 与实时 x/v', () => {
+    const sim = new PhysicsSimulator(defs, [
+      physicsEntry(),
+      physicsEntry({
+        id: 'tail_sway',
+        output: 'hairSwayFront',
+        inputs: [{ parameter: 'mouthOpen', weight: 1 }],
+      }),
+    ]);
+    const out: Record<string, number> = {};
+    expect(sim.snapshot()).toEqual([
+      { id: 'hair_sway', output: 'hairSwayFront', x: 0, v: 0 },
+      { id: 'tail_sway', output: 'hairSwayFront', x: 0, v: 0 },
+    ]);
+    for (let i = 0; i < 10; i += 1) sim.step(1000 / 60, { headAngleX: 30 }, out);
+    const snapshot = sim.snapshot();
+    const state = sim.getState(0);
+    expect(snapshot[0]?.id).toBe('hair_sway');
+    expect(snapshot[0]?.x).toBe(state?.x);
+    expect(snapshot[0]?.v).toBe(state?.v);
+    expect(snapshot[0]?.x ?? 0).toBeGreaterThan(0);
+    sim.reset();
+    expect(sim.snapshot()[0]).toEqual({ id: 'hair_sway', output: 'hairSwayFront', x: 0, v: 0 });
+  });
+
   it('reset 清零状态与累积时间；step(0) 仍输出当前映射', () => {
     const sim = new PhysicsSimulator(defs, [physicsEntry()]);
     const out: Record<string, number> = {};

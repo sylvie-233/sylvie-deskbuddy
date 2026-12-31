@@ -24,6 +24,7 @@ import {
   type CharacterPoseResult,
   type CharacterRuntimeOptions,
   type CompiledCharacterModel,
+  type PhysicsSimulatorSnapshot,
   type MotionSelectContext,
   type PoseBuffers,
 } from '@deskbuddy/core';
@@ -309,6 +310,8 @@ export interface PreviewDebugSnapshot {
   blinkActive: boolean;
   parameters: Record<string, number>;
   layers: CharacterParameterLayerSnapshot;
+  /** 物理项实时 x/v 调试值（固定步长模拟器当前状态） */
+  physicsStates: PhysicsSimulatorSnapshot[];
 }
 
 /** 动作播放器：包装 core CharacterParameterState，供舞台播放待机/动作/口型预览 */
@@ -366,6 +369,10 @@ export class CharacterPreviewPlayer {
 
   get blinkActive(): boolean {
     return this.state.blinkActiveState;
+  }
+
+  get physicsStates(): readonly PhysicsSimulatorSnapshot[] {
+    return this.state.physicsStates;
   }
 
   get events(): readonly CharacterMotionEvent[] {
