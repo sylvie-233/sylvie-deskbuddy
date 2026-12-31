@@ -18,7 +18,9 @@ import {
   LineBank,
   MoodModel,
   PERFORMANCE_EVENT_PRIORITY,
+  PET_ACTIONS,
   PerformanceDirector,
+  isActionName,
   PerformancePool,
   mergePerformanceTuning,
 } from '@deskbuddy/core';
@@ -598,12 +600,19 @@ function createSession(options: SessionCreateOptions): SimulationSession {
   const lineBank = new LineBank(templates, { random });
   const configuredChain = resolveEffectiveAssetChain(project, baseTuning);
   const assetResolver = createAssetResolver(project, configuredChain);
+  // 可用动作集合：内置动作 + 工程 assetMapping / 候选中声明的自定义动作
+  const availableActions = new Set<string>(PET_ACTIONS);
+  for (const key of Object.keys(project.assetMapping?.actions ?? {})) availableActions.add(key);
+  for (const candidate of candidates) {
+    if (isActionName(candidate.action)) availableActions.add(candidate.action);
+  }
   const director = new PerformanceDirector({
     pool,
     lineBank,
     tuning: stripCooldownTuning(baseTuning),
     now,
     random,
+    availableActions,
     resolveAssetKeys: (candidate, mood) => assetResolver.resolveKeys(candidate, mood),
   });
 

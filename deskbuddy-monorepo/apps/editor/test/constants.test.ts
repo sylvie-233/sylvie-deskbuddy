@@ -127,7 +127,7 @@ describe('constants 基础常量与导出路径', () => {
     for (const label of MOOD_LABELS) expect(MOOD_LABEL_TEXT[label].length).toBeGreaterThan(0);
     for (const label of PERFORMANCE_EVENTS) expect(EVENT_LABEL_TEXT[label].length).toBeGreaterThan(0);
     for (const label of AFFINITY_LEVELS) expect(LEVEL_LABEL_TEXT[label].length).toBeGreaterThan(0);
-    for (const label of PET_ACTIONS) expect(ACTION_LABEL_TEXT[label].length).toBeGreaterThan(0);
+    for (const label of PET_ACTIONS) expect((ACTION_LABEL_TEXT[label] ?? '').length).toBeGreaterThan(0);
     for (const label of PET_EMOTIONS) expect(EMOTION_LABEL_TEXT[label].length).toBeGreaterThan(0);
     for (const label of PET_STATES) expect(STATE_LABEL_TEXT[label].length).toBeGreaterThan(0);
     expect(KNOWN_EFFECT_NAMES).toContain('sparkle');

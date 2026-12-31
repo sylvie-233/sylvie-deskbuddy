@@ -9,6 +9,7 @@ import type {
   PetAction,
   PetEmotion,
 } from '@deskbuddy/types';
+import { isActionName } from '@deskbuddy/core';
 import {
   AFFINITY_LEVELS,
   EDITOR_FORMAT_VERSION,
@@ -131,6 +132,7 @@ function validateCandidateStructure(
   path: string,
   options: {
     checkRefs: boolean;
+    availableActions?: ReadonlySet<string>;
     actionsTable?: Record<string, string>;
     emotionsTable?: Record<string, string>;
     effectsTable?: Record<string, string>;
@@ -158,9 +160,17 @@ function validateCandidateStructure(
   if (!eventValid) {
     push(issues, 'error', 'ENUM_INVALID', `无效的候选事件：${String(raw.event)}`, `${path}.event`);
   }
-  const actionValid = isPetAction(raw.action);
+  const actionValid = isActionName(raw.action);
   if (!actionValid) {
     push(issues, 'error', 'ENUM_INVALID', `无效的候选动作：${String(raw.action)}`, `${path}.action`);
+  } else if (options.availableActions && !options.availableActions.has(raw.action as string)) {
+    push(
+      issues,
+      'error',
+      'CANDIDATE_ACTION_UNAVAILABLE',
+      `候选「${String(raw.id ?? '')}」的动作「${raw.action as string}」不在可用动作集合中`,
+      `${path}.action`,
+    );
   }
   const emotionValid = isPetEmotion(raw.emotion);
   if (!emotionValid) {
@@ -1177,7 +1187,15 @@ function validateFormatVersion(formatVersion: unknown, path: string, issues: Val
   }
 }
 
-export function validatePerformancePoolFile(file: PerformancePoolFile): ValidationIssue[] {
+export interface ValidatePerformancePoolOptions {
+  /** 可用动作集合（含模型 Motion 动作）；缺省为内置动作集合 */
+  availableActions?: Iterable<string>;
+}
+
+export function validatePerformancePoolFile(
+  file: PerformancePoolFile,
+  options?: ValidatePerformancePoolOptions,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const raw: unknown = file;
   if (!isRecord(raw)) {
@@ -1191,9 +1209,11 @@ export function validatePerformancePoolFile(file: PerformancePoolFile): Validati
   }
   const seenIds = new Set<string>();
   const seenSignatures = new Map<string, string>();
+  const availableActions = new Set<string>(options?.availableActions ?? PET_ACTIONS);
   raw.candidates.forEach((candidate, index) => {
     validateCandidateStructure(issues, candidate, `candidates[${index}]`, {
       checkRefs: false,
+      availableActions,
       seenIds,
       seenSignatures,
     });

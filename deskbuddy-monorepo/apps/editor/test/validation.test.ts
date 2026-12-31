@@ -381,7 +381,7 @@ describe('validation 候选校验', () => {
         ...makeCandidate('c_bad'),
         effects: ['sparkle', ''],
         event: 'bad_event',
-        action: 'bad_action',
+        action: 'bad action!',
         emotion: 'bad_emotion',
         minLevel: 'bad_level',
         moods: ['happy', 'bad_mood'],
@@ -700,6 +700,55 @@ describe('validation 素材映射与调优覆盖', () => {
 });
 
 describe('validation 导出文件校验器', () => {
+  it('validatePerformancePoolFile 支持传入可用动作集合校验自定义动作', () => {
+    const file: PerformancePoolFile = {
+      formatVersion: EDITOR_FORMAT_VERSION,
+      candidates: [makeCandidate('pool_look', { action: 'look_around' })],
+    };
+    // 缺省仅内置动作集合：自定义动作报错并带候选 id
+    const defaultIssues = validatePerformancePoolFile(file);
+    const unavailable = errors(defaultIssues).find((issue) => issue.code === 'CANDIDATE_ACTION_UNAVAILABLE');
+    expect(unavailable).toBeDefined();
+    expect(unavailable?.message).toContain('pool_look');
+    expect(unavailable?.message).toContain('look_around');
+    expect(unavailable?.path).toBe('candidates[0].action');
+
+    // 传入模型可用动作集合后通过
+    expect(validatePerformancePoolFile(file, { availableActions: ['look_around'] })).toEqual([]);
+    expect(validatePerformancePoolFile(file, { availableActions: new Set(['idle', 'look_around']) })).toEqual([]);
+
+    // 非法动作名仍按 ENUM_INVALID 报错
+    const malformed = validatePerformancePoolFile(
+      { formatVersion: EDITOR_FORMAT_VERSION, candidates: [makeCandidate('pool_bad', { action: 'bad action!' })] },
+      { availableActions: ['look_around'] },
+    );
+    expect(errorCodes(malformed)).toContain('ENUM_INVALID');
+  });
+
+  it('validateProject 接受已配置映射的自定义动作候选', () => {
+    let project = withCandidates(createValidProject(), [
+      makeCandidate('cand_look', { action: 'look_around' }),
+    ]);
+    project = {
+      ...project,
+      assetMapping: {
+        actions: { ...project.assetMapping.actions, look_around: 'look_around' },
+        emotions: project.assetMapping.emotions,
+        effects: project.assetMapping.effects,
+        fallbackChain: project.assetMapping.fallbackChain,
+      },
+    };
+    expect(errorCodes(validateProject(project))).toEqual([]);
+
+    // 未配置映射时按 DANGLING_ACTION 报错，而不是 ENUM_INVALID
+    const unmapped = withCandidates(createValidProject(), [
+      makeCandidate('cand_look', { action: 'look_around' }),
+    ]);
+    const codes = errorCodes(validateProject(unmapped));
+    expect(codes).toContain('DANGLING_ACTION');
+    expect(codes).not.toContain('ENUM_INVALID');
+  });
+
   it('validatePerformancePoolFile：合法文件、格式版本、结构错误与不检查引用', () => {
     const project = createValidProject();
     expect(

@@ -191,7 +191,7 @@ export const LEVEL_LABEL_TEXT: Record<AffinityLevel, string> = {
   close: '亲密',
 };
 
-export const ACTION_LABEL_TEXT: Record<PetAction, string> = {
+export const ACTION_LABEL_TEXT: Record<string, string> = {
   idle: '待机',
   blink: '眨眼',
   nod: '点头',

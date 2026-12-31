@@ -8,6 +8,7 @@ import type {
   MoodLabel,
   PerformanceCandidate,
   PerformanceEvent,
+  PetAction,
 } from '@deskbuddy/types';
 import NumberField from '../../components/NumberField';
 import {
@@ -586,7 +587,7 @@ function CandidateEditor({
     updateProject((current) => updateCandidate(current, candidate.id, changes));
   };
 
-  const actionOptions: readonly string[] = PET_ACTIONS.includes(candidate.action)
+  const actionOptions: readonly string[] = PET_ACTIONS.includes(candidate.action as PetAction)
     ? PET_ACTIONS
     : [candidate.action, ...PET_ACTIONS];
   const emotionOptions: readonly string[] = PET_EMOTIONS.includes(candidate.emotion)

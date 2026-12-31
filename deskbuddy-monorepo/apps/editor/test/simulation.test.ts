@@ -19,7 +19,7 @@ import {
   simulateSequence,
   type SimulationInput,
 } from '../src/lib/simulation';
-import { updateCandidate, updateTuningOverride, type EditorProject } from '../src/lib/project';
+import { setMappingEntry, updateCandidate, updateTuningOverride, type EditorProject } from '../src/lib/project';
 import {
   createValidProject,
   makeCandidate,
@@ -246,6 +246,25 @@ describe('simulation 候选筛选、素材可用性与排除原因', () => {
     expect(chooseOk.fallbackUsed).toBe(false);
     expect(chooseOk.fallbackReason).toBeUndefined();
     expect(chooseOk.notes.some((note) => note.includes('候选「c_missing」被跳过'))).toBe(true);
+  });
+});
+
+describe('simulation 动态自定义动作', () => {
+  it('自定义动作候选可被演出导演接受并解析动作资源', () => {
+    let project = withCandidates(createValidProject(), [
+      makeCandidate('cand_look', {
+        event: 'success',
+        action: 'look_around',
+        emotion: 'neutral',
+        effects: [],
+      }),
+    ]);
+    project = setMappingEntry(project, 'actions', 'look_around', 'look_around_res');
+    const result = simulatePerformance(project, baseInput({ seed: 3 }));
+    expect(result.fallbackScript).toBe(false);
+    expect(result.picked?.id).toBe('cand_look');
+    expect(result.script?.action).toBe('look_around');
+    expect(result.script?.actionKey).toBe('look_around');
   });
 });
 
