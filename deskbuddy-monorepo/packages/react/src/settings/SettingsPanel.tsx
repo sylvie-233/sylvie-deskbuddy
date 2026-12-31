@@ -281,6 +281,7 @@ export function SettingsPanel({
               onForget={onForgetMemory}
               onClear={onClearMemory}
               onRomanceChange={onRomanceChange}
+              onOpenPersonality={() => setActiveTab('personality')}
             />
           ) : null}
         </fieldset>

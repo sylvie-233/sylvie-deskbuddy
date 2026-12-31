@@ -1113,7 +1113,14 @@ export class AppServices {
     return this.memory.list(category);
   }
 
-  saveMemory(input: unknown): Promise<MemoryEntry> {
+  async saveMemory(input: unknown): Promise<MemoryEntry> {
+    // 人格设定统一经 settings:save 写入并同步记忆条目，禁止通过 memory:save 绕过设置
+    if (
+      isRecord(input) &&
+      (input.category === 'personality' || input.allowPersonalityWrite === true)
+    ) {
+      throw new BuddyError('PERMISSION_DENIED', '人格设定仅在设置页「人格」中维护');
+    }
     return this.memory.remember(input as MemorySaveInput);
   }
 

@@ -21,22 +21,18 @@ export interface MemorySectionProps {
   onForget: (id: string) => void | Promise<void>;
   onClear: () => void | Promise<void>;
   onRomanceChange?: (enabled: boolean) => void | Promise<void>;
+  /** 跳转到「人格」页签（人格设定统一在该页签维护） */
+  onOpenPersonality?: () => void;
 }
 
 interface MemoryEntryRowProps {
   entry: MemoryEntry;
-  allowPersonalityWrite?: boolean;
   onSave: (input: MemorySaveInput) => void | Promise<void>;
   onForget?: (id: string) => void | Promise<void>;
 }
 
-/** 单条记忆：默认展示，点击编辑后展开表单；人格条目需显式编辑并带 allowPersonalityWrite */
-function MemoryEntryRow({
-  entry,
-  allowPersonalityWrite = false,
-  onSave,
-  onForget,
-}: MemoryEntryRowProps) {
+/** 单条记忆：默认展示，点击编辑后展开表单；仅 preference / fact 可在此编辑 */
+function MemoryEntryRow({ entry, onSave, onForget }: MemoryEntryRowProps) {
   const uid = useId();
   const [editing, setEditing] = useState(false);
   const [contentDraft, setContentDraft] = useState(entry.content);
@@ -72,9 +68,6 @@ function MemoryEntryRow({
       content,
       tags: splitTags(tagsDraft),
     };
-    if (allowPersonalityWrite) {
-      input.allowPersonalityWrite = true;
-    }
     try {
       await onSave(input);
       setEditing(false);
@@ -107,9 +100,6 @@ function MemoryEntryRow({
           <span className={cx('db-badge', `db-badge--memory-${entry.category}`)}>
             {MEMORY_CATEGORY_LABELS[entry.category] ?? entry.category}
           </span>
-          {allowPersonalityWrite ? (
-            <span className="db-badge db-badge--muted">{editing ? '编辑中' : '只读'}</span>
-          ) : null}
         </div>
         <div className="db-memory__item-actions">
           {!editing ? (
@@ -118,7 +108,7 @@ function MemoryEntryRow({
               className="db-btn db-btn--small db-btn--ghost"
               onClick={startEdit}
             >
-              {allowPersonalityWrite ? '编辑人格' : '编辑'}
+              编辑
             </button>
           ) : null}
           {!editing && onForget ? (
@@ -139,11 +129,6 @@ function MemoryEntryRow({
 
       {editing ? (
         <div className="db-memory__edit">
-          {allowPersonalityWrite ? (
-            <p className="db-section__note">
-              此修改仅写入人格设定（allowPersonalityWrite），不会通过对话或插件自动改写。
-            </p>
-          ) : null}
           <div className="db-field">
             <label className="db-field__label" htmlFor={`${uid}-content`}>
               内容
@@ -180,7 +165,7 @@ function MemoryEntryRow({
               }}
               disabled={saving}
             >
-              {saving ? '保存中…' : allowPersonalityWrite ? '保存人格设定' : '保存修改'}
+              {saving ? '保存中…' : '保存修改'}
             </button>
             <button
               type="button"
@@ -222,7 +207,7 @@ function MemoryEntryRow({
   );
 }
 
-/** 记忆管理分区：人格设定手动维护、偏好/事实增删改、关系与恋爱向开关 */
+/** 记忆管理分区：偏好/事实增删改、关系与恋爱向开关；人格设定统一在「人格」页签维护 */
 export function MemorySection({
   entries,
   bond,
@@ -230,6 +215,7 @@ export function MemorySection({
   onForget,
   onClear,
   onRomanceChange,
+  onOpenPersonality,
 }: MemorySectionProps) {
   const uid = useId();
   const rawEntries = Array.isArray(entries) ? entries : [];
@@ -237,7 +223,6 @@ export function MemorySection({
     .filter((item): item is MemoryEntry => Boolean(item && typeof item === 'object'))
     .map((item, index) => normalizeMemoryEntry(item, index));
 
-  const personalityEntries = safeEntries.filter((entry) => entry.category === 'personality');
   const preferenceEntries = safeEntries.filter((entry) => entry.category === 'preference');
   const factEntries = safeEntries.filter((entry) => entry.category === 'fact');
   const editableCount = preferenceEntries.length + factEntries.length;
@@ -327,7 +312,7 @@ export function MemorySection({
       <div className="db-section__head">
         <h3 className="db-section__title">记忆管理</h3>
         <p className="db-section__desc">
-          查看和管理本地记忆：人格设定只读，仅可手动维护；用户偏好与事实约定可编辑或删除。
+          查看和管理本地记忆：用户偏好与事实约定可编辑或删除；人格设定统一在「人格」页签维护。
         </p>
       </div>
 
@@ -402,26 +387,24 @@ export function MemorySection({
 
       <div className="db-memory__group">
         <div className="db-memory__group-head">
-          <h4 className="db-memory__group-title">人格设定（手动维护）</h4>
-          <span className="db-badge db-badge--muted">只读</span>
+          <h4 className="db-memory__group-title">人格设定</h4>
+          <span className="db-badge db-badge--muted">统一在「人格」页签维护</span>
         </div>
         <p className="db-section__note">
-          人格设定只读，仅可在此手动修改，对话与插件无法改写。
+          人格设定已统一到「人格」页签手动编辑并随设置保存，此处不再重复编辑；对话与插件无法改写。
         </p>
-        {personalityEntries.length === 0 ? (
-          <p className="db-empty db-empty--inline">暂无性格设定条目</p>
-        ) : (
-          <ul className="db-memory__list">
-            {personalityEntries.map((entry) => (
-              <MemoryEntryRow
-                key={entry.id}
-                entry={entry}
-                allowPersonalityWrite
-                onSave={onSave}
-              />
-            ))}
-          </ul>
-        )}
+        {onOpenPersonality ? (
+          <div className="db-dirs__actions">
+            <button
+              type="button"
+              className="db-btn db-btn--small"
+              onClick={onOpenPersonality}
+              data-action="open-personality-settings"
+            >
+              前往人格设置
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="db-memory__group">
@@ -531,7 +514,7 @@ export function MemorySection({
             {adding ? '添加中…' : '添加记忆'}
           </button>
           <span className="db-section__note">
-            人格设定请在上方手动编辑，不通过此处添加。
+            人格设定请到「人格」页签维护，不通过此处添加。
           </span>
         </div>
       </form>

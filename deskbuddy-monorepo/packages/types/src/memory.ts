@@ -1,4 +1,4 @@
-/** 记忆条目分类：personality 只读，仅设置页手动维护；preference/fact 可对话沉淀与遗忘 */
+/** 记忆条目分类：personality 只读、统一在设置「人格」页签维护；preference/fact 可对话沉淀与遗忘 */
 export type MemoryCategory = 'personality' | 'preference' | 'fact';
 
 export interface MemoryEntry {
@@ -19,7 +19,7 @@ export interface MemorySaveInput {
   content: string;
   tags?: string[];
   sourceSessionId?: string;
-  /** 仅设置页维护人格设定时使用 */
+  /** 兼容字段：供记忆服务直接调用；桌面端 memory:save 已禁止写入人格设定 */
   allowPersonalityWrite?: boolean;
 }
 

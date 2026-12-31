@@ -391,10 +391,14 @@ describe('SettingsPanel', () => {
     expect(html).toContain('最近活跃 2026-01-02 10:30');
     expect(html).toContain('恋爱向附加表达（默认关闭）');
     expect(html).toContain('内容红线：保持健康向，不做露骨/色情描写，不带入奴隶、创伤、从属背景，不设计强迫或屈辱向互动。');
-    expect(html).toContain('人格设定（手动维护）');
-    expect(html).toContain('人格设定只读，仅可在此手动修改，对话与插件无法改写。');
-    expect(html).toContain('编辑人格');
-    expect(html).toContain('性格温柔活泼，偶尔小傲娇');
+    expect(html).not.toContain('人格设定（手动维护）');
+    expect(html).not.toContain('编辑人格');
+    expect(html).not.toContain('保存人格设定');
+    expect(html).not.toContain('性格温柔活泼，偶尔小傲娇');
+    expect(html).toContain('统一在「人格」页签维护');
+    expect(html).toContain('人格设定已统一到「人格」页签手动编辑并随设置保存，此处不再重复编辑；对话与插件无法改写。');
+    expect(html).toContain('前往人格设置');
+    expect(html).toContain('人格设定请到「人格」页签维护，不通过此处添加。');
     expect(html).toContain('用户偏好');
     expect(html).toContain('事实约定');
     expect(html).toContain('喜欢喝少糖的奶茶');
@@ -713,7 +717,8 @@ describe('settings sections', () => {
       />,
     );
     expect(html).toContain('暂无关系数据');
-    expect(html).toContain('暂无性格设定条目');
+    expect(html).not.toContain('暂无性格设定条目');
+    expect(html).toContain('人格设定已统一到「人格」页签手动编辑并随设置保存，此处不再重复编辑；对话与插件无法改写。');
     expect(html).toContain('暂无偏好记忆');
     expect(html).toContain('暂无事实记忆');
     expect(html).toContain('当前环境未提供恋爱向开关回调，开关暂不可用。');
