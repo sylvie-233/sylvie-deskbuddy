@@ -346,7 +346,7 @@ export class WindowManager {
       } catch {
         // 忽略发送失败
       }
-    }, 80);
+    }, 220);
   }
 
   toggleChat(): void {
