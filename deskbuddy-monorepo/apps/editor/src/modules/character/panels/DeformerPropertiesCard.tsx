@@ -158,6 +158,7 @@ export default function DeformerPropertiesCard() {
   const endHistoryTransaction = useEditorStore((state) => state.endHistoryTransaction);
   const activeKeyform = useCharacterUiStore((state) => state.activeKeyform);
   const setActiveKeyform = useCharacterUiStore((state) => state.setActiveKeyform);
+  const activateKeyform = useCharacterUiStore((state) => state.activateKeyform);
   const setSelectedVertices = useCharacterUiStore((state) => state.setSelectedVertices);
   const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
 
@@ -452,13 +453,14 @@ export default function DeformerPropertiesCard() {
     }
     const index = Number(value);
     if (!Number.isInteger(index)) return;
-    setActiveKeyform({ targetKind: 'deformer', targetId: deformer.id, index });
     const keyform = deformer.keyforms?.[index];
-    setStatusMessage(
-      keyform
-        ? `正在编辑关键形 #${index}（${keyformValuesLabel(keyform.values)}）`
-        : `正在编辑关键形 #${index}`,
-    );
+    if (!keyform) {
+      setActiveKeyform({ targetKind: 'deformer', targetId: deformer.id, index });
+      setStatusMessage(`正在编辑关键形 #${index}`);
+      return;
+    }
+    activateKeyform({ targetKind: 'deformer', targetId: deformer.id, index }, keyform.values);
+    setStatusMessage(`正在编辑关键形 #${index}（${keyformValuesLabel(keyform.values)}）`);
   };
 
   const handleWarpControlNudge = (controlIndex: number, dx: number, dy: number) => {

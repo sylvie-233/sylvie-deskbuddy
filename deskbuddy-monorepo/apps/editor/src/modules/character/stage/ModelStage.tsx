@@ -56,7 +56,7 @@ export interface ModelStageProps {
   onCreateWarp?: (bounds: CharacterWarpBounds) => void;
   /** 创建 Rotation 变形器（模型坐标枢轴） */
   onCreateRotation?: (pivot: { x: number; y: number }) => void;
-  /** 拖拽 ArtMesh 顶点 */
+  /** 拖拽 ArtMesh 顶点（x/y 位于 ArtMesh 局部网格空间） */
   onVerticesMove?: (meshId: string, moves: StageVertexMove[], phase: 'move' | 'end') => void;
   /** 拖拽 Warp 变形器控制点（x/y 位于变形器父级静止空间） */
   onDeformerControlMove?: (
@@ -79,7 +79,7 @@ export interface ModelStageProps {
     rotation: number,
     phase: 'move' | 'end',
   ) => void;
-  /** 在 ArtMesh 上新增顶点（模型坐标） */
+  /** 在 ArtMesh 上新增顶点（x/y 位于 ArtMesh 局部网格空间） */
   onAddVertex?: (meshId: string, x: number, y: number) => void;
 }
 
@@ -99,8 +99,13 @@ interface InteractionState {
   meshId?: string;
   deformerId?: string;
   controlIndex?: number;
+  /** 顶点拖拽：起始顶点位置（ArtMesh 局部空间）与指针起始/最近局部坐标 */
   starts?: StageVertexMove[];
   currentMoves?: StageVertexMove[];
+  startLocalPointerX?: number;
+  startLocalPointerY?: number;
+  lastLocalPointerX?: number;
+  lastLocalPointerY?: number;
   lastModelX?: number;
   lastModelY?: number;
   /** Rotation 拖拽起始角度（父级静止空间，弧度）与基准旋转值 */
@@ -125,6 +130,50 @@ interface PlaybackHandle {
 const VERTEX_HIT_RADIUS = 11;
 const DEFORMER_HIT_RADIUS = 12;
 const MIN_WARP_SIZE = 4;
+
+/** 当前关键形编辑目标若指向该 ArtMesh 且下标有效则返回下标 */
+function activeMeshKeyformIndex(meshId: string, keyformCount: number): number | undefined {
+  const active = useCharacterUiStore.getState().activeKeyform;
+  if (!active || active.targetKind !== 'mesh' || active.targetId !== meshId) return undefined;
+  if (active.index < 0 || active.index >= keyformCount) return undefined;
+  return active.index;
+}
+
+/** 获取编辑中的 ArtMesh 局部顶点（指定关键形，否则静止 baseVertices） */
+function meshLocalVertices(
+  compiled: CompiledCharacterModel,
+  meshId: string,
+  keyformIndex?: number,
+): Float64Array | null {
+  const compiledMesh = compiled.meshById.get(meshId);
+  if (!compiledMesh) return null;
+  if (keyformIndex !== undefined) {
+    const keyform = compiledMesh.keyformVertices[keyformIndex];
+    if (keyform && keyform.length >= compiledMesh.baseVertices.length) return keyform;
+  }
+  return compiledMesh.baseVertices;
+}
+
+/** 将模型根空间点逆变换到 ArtMesh 局部空间（经父变形器链；无父级时恒等） */
+function rootToMeshLocalPoint(
+  frame: { compiled: CompiledCharacterModel; pose: CharacterPoseResult },
+  meshId: string,
+  x: number,
+  y: number,
+  guess?: { x: number; y: number },
+): { x: number; y: number } | null {
+  const compiledMesh = frame.compiled.meshById.get(meshId);
+  if (!compiledMesh) return null;
+  if (compiledMesh.deformerChain.length === 0) return { x, y };
+  return invertPointThroughDeformerChain(
+    frame.compiled,
+    frame.pose,
+    compiledMesh.deformerChain,
+    x,
+    y,
+    guess,
+  );
+}
 
 function sameId(a: string | null, b: string | null): boolean {
   return a === b;
@@ -858,7 +907,8 @@ export default function ModelStage({
           if (state.lockedMeshIds.has(meshId)) {
             useCharacterUiStore.getState().setStatusMessage('图层已锁定，无法新增顶点');
           } else {
-            state.callbacks.onAddVertex?.(meshId, modelPoint.x, modelPoint.y);
+            const local = rootToMeshLocalPoint(frame, meshId, modelPoint.x, modelPoint.y);
+            state.callbacks.onAddVertex?.(meshId, local?.x ?? modelPoint.x, local?.y ?? modelPoint.y);
           }
         }
       }
@@ -968,10 +1018,11 @@ export default function ModelStage({
       if (vertexIndex !== null) {
         useCharacterUiStore.getState().toggleSelectedVertex(vertexIndex, event.shiftKey);
         const selected = useCharacterUiStore.getState().selectedVertices;
-        const compiledIndex = frame.compiled.meshes.findIndex(
-          (item) => item.mesh.id === state.selectedMeshId,
-        );
-        const vertices = compiledIndex >= 0 ? frame.pose.meshVertices[compiledIndex] : undefined;
+        const compiledMesh = frame.compiled.meshById.get(state.selectedMeshId);
+        const keyformIndex = compiledMesh
+          ? activeMeshKeyformIndex(state.selectedMeshId, compiledMesh.keyformVertices.length)
+          : undefined;
+        const vertices = meshLocalVertices(frame.compiled, state.selectedMeshId, keyformIndex);
         if (vertices) {
           const starts: StageVertexMove[] = selected
             .filter((index) => index * 2 + 1 < vertices.length)
@@ -980,6 +1031,13 @@ export default function ModelStage({
               x: vertices[index * 2] ?? 0,
               y: vertices[index * 2 + 1] ?? 0,
             }));
+          const clickedLocal = {
+            x: vertices[vertexIndex * 2] ?? modelPoint.x,
+            y: vertices[vertexIndex * 2 + 1] ?? modelPoint.y,
+          };
+          const localPointer =
+            rootToMeshLocalPoint(frame, state.selectedMeshId, modelPoint.x, modelPoint.y, clickedLocal) ??
+            clickedLocal;
           state.callbacks.onBeginEdit?.();
           interactionRef.current = {
             kind: 'vertices',
@@ -989,6 +1047,10 @@ export default function ModelStage({
             startModelY: modelPoint.y,
             meshId: state.selectedMeshId,
             starts,
+            startLocalPointerX: localPointer.x,
+            startLocalPointerY: localPointer.y,
+            lastLocalPointerX: localPointer.x,
+            lastLocalPointerY: localPointer.y,
           };
         }
         return;
@@ -1040,11 +1102,19 @@ export default function ModelStage({
           );
       if (vertexIndex !== null) {
         useCharacterUiStore.getState().setSelectedVertices([vertexIndex]);
-        const compiledIndex = frame.compiled.meshes.findIndex(
-          (item) => item.mesh.id === hitMeshId,
-        );
-        const vertices = compiledIndex >= 0 ? frame.pose.meshVertices[compiledIndex] : undefined;
+        const compiledMesh = frame.compiled.meshById.get(hitMeshId);
+        const keyformIndex = compiledMesh
+          ? activeMeshKeyformIndex(hitMeshId, compiledMesh.keyformVertices.length)
+          : undefined;
+        const vertices = meshLocalVertices(frame.compiled, hitMeshId, keyformIndex);
         if (vertices) {
+          const clickedLocal = {
+            x: vertices[vertexIndex * 2] ?? modelPoint.x,
+            y: vertices[vertexIndex * 2 + 1] ?? modelPoint.y,
+          };
+          const localPointer =
+            rootToMeshLocalPoint(frame, hitMeshId, modelPoint.x, modelPoint.y, clickedLocal) ??
+            clickedLocal;
           state.callbacks.onBeginEdit?.();
           interactionRef.current = {
             kind: 'vertices',
@@ -1056,10 +1126,14 @@ export default function ModelStage({
             starts: [
               {
                 index: vertexIndex,
-                x: vertices[vertexIndex * 2] ?? 0,
-                y: vertices[vertexIndex * 2 + 1] ?? 0,
+                x: clickedLocal.x,
+                y: clickedLocal.y,
               },
             ],
+            startLocalPointerX: localPointer.x,
+            startLocalPointerY: localPointer.y,
+            lastLocalPointerX: localPointer.x,
+            lastLocalPointerY: localPointer.y,
           };
         }
       }
@@ -1107,8 +1181,24 @@ export default function ModelStage({
     }
 
     if (interaction.kind === 'vertices' && interaction.meshId && interaction.starts) {
-      const dx = modelPoint.x - interaction.startModelX;
-      const dy = modelPoint.y - interaction.startModelY;
+      const frameNow = frameRef.current;
+      if (!frameNow) return;
+      const guess =
+        interaction.lastLocalPointerX !== undefined && interaction.lastLocalPointerY !== undefined
+          ? { x: interaction.lastLocalPointerX, y: interaction.lastLocalPointerY }
+          : undefined;
+      const localPointer = rootToMeshLocalPoint(
+        frameNow,
+        interaction.meshId,
+        modelPoint.x,
+        modelPoint.y,
+        guess,
+      );
+      if (!localPointer) return;
+      interaction.lastLocalPointerX = localPointer.x;
+      interaction.lastLocalPointerY = localPointer.y;
+      const dx = localPointer.x - (interaction.startLocalPointerX ?? localPointer.x);
+      const dy = localPointer.y - (interaction.startLocalPointerY ?? localPointer.y);
       const moves = interaction.starts.map((start) => ({
         index: start.index,
         x: start.x + dx,

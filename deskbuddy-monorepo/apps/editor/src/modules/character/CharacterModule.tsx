@@ -7,6 +7,7 @@ import {
   createRotationDeformer,
   createWarpDeformer,
   findDefaultDeformerKeyformIndex,
+  findDefaultKeyformIndexForTarget,
   getModelActionNames,
   moveMeshVertices,
   replaceDeformer,
@@ -24,9 +25,12 @@ import type { CharacterSection } from '../../store/characterUiStore';
 import { useEditorStore } from '../../store/editorStore';
 import DeformerPanel from './panels/DeformerPanel';
 import DeformerPropertiesCard from './panels/DeformerPropertiesCard';
+import KeyformPanel from './panels/KeyformPanel';
 import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
+import ParameterPanel from './panels/ParameterPanel';
+import ParameterPropertiesCard from './panels/ParameterPropertiesCard';
 import ParameterSliders from './panels/ParameterSliders';
 import { deleteSelectedMeshVertices } from './meshActions';
 import ModelStage, { type StageVertexMove } from './stage/ModelStage';
@@ -59,7 +63,6 @@ function activeDeformerKeyformIndex(deformerId: string): number | undefined {
 /** 左侧分区面板：图层 / 变形器 / 参数 / 动作 / 表情 / 物理 / 导出概览 */
 function SectionSidebar({ section }: { section: CharacterSection }) {
   const project = useEditorStore((state) => state.project);
-  const selection = useEditorStore((state) => state.selection);
   const select = useEditorStore((state) => state.select);
   const model = project.characterModel;
   const document = model.document;
@@ -81,38 +84,9 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
 
   if (section === 'parameter') {
     return (
-      <div className="char-sidebar">
-        <div className="char-card">
-          <div className="char-card__head">
-            <h3 className="char-card__title">参数 ({document.parameters.length})</h3>
-          </div>
-          {document.parameters.length === 0 ? (
-            <p className="char-muted">尚无参数。后续阶段支持从标准参数库添加或创建自定义参数。</p>
-          ) : (
-            <ul className="char-list">
-              {document.parameters.map((def) => {
-                const active = selection.kind === 'parameter' && selection.id === def.id;
-                return (
-                  <li key={def.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
-                    <button
-                      type="button"
-                      className="char-list__row-btn"
-                      onClick={() => select({ kind: 'parameter', id: def.id })}
-                    >
-                      <span className="char-list__name">
-                        {def.label || def.id}
-                        <span className="char-tag">{def.id}</span>
-                      </span>
-                      <span className="char-list__meta">
-                        默认 {def.default} · [{def.min}, {def.max}]
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+      <div className="char-sidebar-stack">
+        <ParameterPanel />
+        <KeyformPanel />
       </div>
     );
   }
@@ -427,11 +401,11 @@ export default function CharacterModule() {
     return () => window.clearTimeout(timer);
   }, [statusMessage, setStatusMessage]);
 
-  // 选择切换时清理顶点选择与不匹配的关键形编辑目标
+  // 选择切换时清理顶点选择与不匹配的关键形编辑目标（选中参数时保留当前关键形目标）
   useEffect(() => {
     if (selection.kind !== 'mesh') setSelectedVertices([]);
     const currentKeyform = useCharacterUiStore.getState().activeKeyform;
-    if (!currentKeyform) return;
+    if (!currentKeyform || selection.kind === 'parameter') return;
     const matches =
       (currentKeyform.targetKind === 'mesh' && selection.kind === 'mesh') ||
       (currentKeyform.targetKind === 'deformer' && selection.kind === 'deformer');
@@ -490,8 +464,17 @@ export default function CharacterModule() {
       return;
     }
     const active = ui.activeKeyform;
-    const keyformIndex =
+    const rawActiveIndex =
       active && active.targetKind === 'mesh' && active.targetId === meshId ? active.index : undefined;
+    const keyformCount = mesh.keyforms?.length ?? 0;
+    const activeIndex =
+      rawActiveIndex !== undefined && rawActiveIndex >= 0 && rawActiveIndex < keyformCount
+        ? rawActiveIndex
+        : undefined;
+    const defaultIndex = findDefaultKeyformIndexForTarget(mesh, currentModel.document.parameters);
+    const isDefaultKeyform = activeIndex !== undefined && activeIndex === defaultIndex;
+    const keyformIndex =
+      activeIndex !== undefined && activeIndex !== defaultIndex ? activeIndex : undefined;
     const parameterDefaults: Record<string, number> = {};
     for (const def of currentModel.document.parameters) {
       parameterDefaults[def.id] = def.default;
@@ -517,7 +500,9 @@ export default function CharacterModule() {
       setStatusMessage(
         keyformIndex !== undefined
           ? `关键形 #${keyformIndex} 顶点已更新`
-          : '顶点位置已更新（绑定网格同步默认关键形）',
+          : isDefaultKeyform
+            ? `默认关键形 #${activeIndex} 与静止网格已同步更新`
+            : '顶点位置已更新（绑定网格同步默认关键形）',
       );
     }
   };
@@ -967,6 +952,9 @@ export default function CharacterModule() {
           ) : null}
           {section === 'deformer' && selection.kind === 'deformer' ? (
             <DeformerPropertiesCard />
+          ) : null}
+          {section === 'parameter' && selection.kind === 'parameter' ? (
+            <ParameterPropertiesCard />
           ) : null}
           <ParameterSliders />
         </aside>

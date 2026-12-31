@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DEFAULT_CHARACTER_VIEW, type CharacterViewState } from '../lib';
+import { DEFAULT_CHARACTER_VIEW, type CharacterViewState, type KeyformShape } from '../lib';
 
 export type CharacterTool = 'select' | 'addVertex' | 'createWarp' | 'createRotation';
 
@@ -35,6 +35,12 @@ export interface ActiveKeyform {
   index: number;
 }
 
+/** 关键形形状剪贴板（复制/粘贴关键形形状） */
+export interface KeyformClipboard {
+  shape: KeyformShape;
+  sourceLabel: string;
+}
+
 export interface CharacterUiState {
   section: CharacterSection;
   view: CharacterViewState;
@@ -45,6 +51,10 @@ export interface CharacterUiState {
   activeKeyform: ActiveKeyform | null;
   /** 参数滑杆覆盖值（未出现的参数使用默认值） */
   parameterValues: Record<string, number>;
+  /** 锁定的参数（锁定后滑杆与数值输入不可改动，防止误改） */
+  lockedParameters: string[];
+  /** 关键形形状剪贴板 */
+  keyformClipboard: KeyformClipboard | null;
   previewMode: CharacterPreviewMode;
   activeMotionId: string | null;
   /** 播放/拖动时间轴当前时间 */
@@ -69,10 +79,17 @@ export interface CharacterUiState {
   setSelectedVertices: (indices: number[]) => void;
   toggleSelectedVertex: (index: number, additive: boolean) => void;
   setActiveKeyform: (keyform: ActiveKeyform | null) => void;
+  /** 进入关键形编辑：选中关键形并把当前参数同步为该组合值，同时停止动作/表情预览 */
+  activateKeyform: (keyform: ActiveKeyform, values: Record<string, number>) => void;
   setParameterValue: (id: string, value: number) => void;
   setParameterValues: (values: Record<string, number>) => void;
   resetParameterValue: (id: string) => void;
   resetAllParameters: () => void;
+  /** 重置指定参数之外的覆盖值（保留锁定参数当前值） */
+  resetParametersExcept: (keepIds: readonly string[]) => void;
+  toggleParameterLock: (id: string) => void;
+  removeParameterLock: (id: string) => void;
+  setKeyformClipboard: (clipboard: KeyformClipboard | null) => void;
   setPreviewMode: (mode: CharacterPreviewMode) => void;
   setActiveMotionId: (id: string | null) => void;
   setMotionTimeMs: (timeMs: number) => void;
@@ -94,6 +111,8 @@ function initialUiState(): Pick<
   | 'selectedVertices'
   | 'activeKeyform'
   | 'parameterValues'
+  | 'lockedParameters'
+  | 'keyformClipboard'
   | 'previewMode'
   | 'activeMotionId'
   | 'motionTimeMs'
@@ -113,6 +132,8 @@ function initialUiState(): Pick<
     selectedVertices: [],
     activeKeyform: null,
     parameterValues: {},
+    lockedParameters: [],
+    keyformClipboard: null,
     previewMode: 'manual',
     activeMotionId: null,
     motionTimeMs: 0,
@@ -172,6 +193,17 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
     set({ activeKeyform });
   },
 
+  activateKeyform: (activeKeyform, values) => {
+    set((state) => ({
+      activeKeyform,
+      parameterValues: { ...state.parameterValues, ...values },
+      previewMode: 'manual',
+      motionPlaying: false,
+      previewExpressionId: null,
+      simulateSpeaking: false,
+    }));
+  },
+
   setParameterValue: (id, value) => {
     set((state) => ({ parameterValues: { ...state.parameterValues, [id]: value } }));
   },
@@ -191,6 +223,35 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
 
   resetAllParameters: () => {
     set({ parameterValues: {} });
+  },
+
+  resetParametersExcept: (keepIds) => {
+    set((state) => {
+      const keep = new Set(keepIds);
+      const parameterValues: Record<string, number> = {};
+      for (const [id, value] of Object.entries(state.parameterValues)) {
+        if (keep.has(id)) parameterValues[id] = value;
+      }
+      return { parameterValues };
+    });
+  },
+
+  toggleParameterLock: (id) => {
+    set((state) => ({
+      lockedParameters: state.lockedParameters.includes(id)
+        ? state.lockedParameters.filter((item) => item !== id)
+        : [...state.lockedParameters, id],
+    }));
+  },
+
+  removeParameterLock: (id) => {
+    set((state) => ({
+      lockedParameters: state.lockedParameters.filter((item) => item !== id),
+    }));
+  },
+
+  setKeyformClipboard: (keyformClipboard) => {
+    set({ keyformClipboard });
   },
 
   setPreviewMode: (previewMode) => {

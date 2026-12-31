@@ -5,6 +5,7 @@ import { CHARACTER_ID_PATTERN } from '@deskbuddy/core';
 import type { CharacterArtMesh, CharacterBlendMode } from '@deskbuddy/types';
 import {
   duplicateArtMesh,
+  findDefaultKeyformIndexForTarget,
   findLayerDataUrl,
   regenerateAutoMesh,
   validateMeshTopology,
@@ -45,7 +46,9 @@ export default function MeshPropertiesCard() {
   const endHistoryTransaction = useEditorStore((state) => state.endHistoryTransaction);
   const selectedVertices = useCharacterUiStore((state) => state.selectedVertices);
   const setSelectedVertices = useCharacterUiStore((state) => state.setSelectedVertices);
+  const activeKeyform = useCharacterUiStore((state) => state.activeKeyform);
   const setActiveKeyform = useCharacterUiStore((state) => state.setActiveKeyform);
+  const activateKeyform = useCharacterUiStore((state) => state.activateKeyform);
   const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
 
   const model = project.characterModel;
@@ -80,6 +83,34 @@ export default function MeshPropertiesCard() {
     mesh.bindings && mesh.bindings.length > 0
       ? mesh.bindings.map((binding) => `${binding.parameter}[${binding.keys.join('/')}]`).join('、')
       : '无';
+  const defaultKeyformIndex = findDefaultKeyformIndexForTarget(mesh, document.parameters);
+  const activeKeyformIndex =
+    activeKeyform &&
+    activeKeyform.targetKind === 'mesh' &&
+    activeKeyform.targetId === mesh.id &&
+    activeKeyform.index >= 0 &&
+    activeKeyform.index < keyformCount
+      ? activeKeyform.index
+      : null;
+
+  const handleKeyformTargetChange = (value: string) => {
+    if (value === '') {
+      setActiveKeyform(null);
+      setStatusMessage('已取消关键形目标（编辑静态网格并同步默认关键形）');
+      return;
+    }
+    const index = Number(value);
+    if (!Number.isInteger(index)) return;
+    const keyform = mesh.keyforms?.[index];
+    if (!keyform) return;
+    activateKeyform({ targetKind: 'mesh', targetId: mesh.id, index }, keyform.values);
+    setSelectedVertices([]);
+    setStatusMessage(
+      `正在编辑 ArtMesh 关键形 #${index}（${Object.entries(keyform.values)
+        .map(([key, val]) => `${key}=${val}`)
+        .join(', ')}）`,
+    );
+  };
 
   const mutateMesh = (
     updater: (current: CharacterArtMesh) => CharacterArtMesh,
@@ -472,6 +503,33 @@ export default function MeshPropertiesCard() {
             删除选中顶点 ({selectedVertices.length})
           </button>
         </div>
+
+        {keyformCount > 0 ? (
+          <label className="char-field">
+            <span className="char-field__label">关键形编辑目标</span>
+            <select
+              className="select"
+              value={activeKeyformIndex === null ? '' : String(activeKeyformIndex)}
+              onChange={(event) => handleKeyformTargetChange(event.target.value)}
+            >
+              <option value="">未选择（静态网格，同步默认关键形）</option>
+              {mesh.keyforms?.map((keyform, index) => (
+                <option key={index} value={String(index)}>
+                  #{index} ·{' '}
+                  {Object.entries(keyform.values)
+                    .map(([key, val]) => `${key}=${val}`)
+                    .join(', ')}
+                  {index === defaultKeyformIndex ? '（默认）' : ''}
+                </option>
+              ))}
+            </select>
+            <span className="char-hint">
+              选择关键形后将参数同步为组合值并只编辑该关键形顶点；默认关键形与静止网格同步；绑定与关键形网格在「参数」分区编辑。
+            </span>
+          </label>
+        ) : (
+          <p className="char-hint">尚未创建关键形：可在「参数」分区绑定参数并生成关键形网格后编辑非默认形态。</p>
+        )}
       </div>
 
       <dl className="char-stats">

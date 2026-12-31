@@ -6533,3 +6533,239 @@ input[type='range'] {
   min-width: 0;
   accent-color: #38bdf8;
 }
+
+/* ── 角色模型：参数、绑定与关键形编辑（E-11~E-13） ── */
+.char-sidebar-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.char-field-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.char-param-row__input {
+  flex: 0 0 62px;
+  width: 62px;
+  min-width: 0;
+  height: 22px;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+}
+
+.char-param-row.is-locked {
+  opacity: 0.78;
+}
+
+.char-param-row.is-locked .char-range {
+  accent-color: #f59e0b;
+}
+
+.char-param-create {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 11, 17, 0.28);
+}
+
+.char-keyform-binding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.char-keyform-binding {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 11, 17, 0.28);
+}
+
+.char-keyform-binding__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.char-keyform-binding__name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.char-keyform-binding__keys {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.char-keyform-binding__keys .input {
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.char-keyform-binding__hint {
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.char-keyform-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+
+.char-keyform-grid__caption {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.char-keyform-grid--1d {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-x: visible;
+}
+
+.char-keyform-matrix {
+  display: grid;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.char-keyform-axis-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.char-keyform-axis-label--corner {
+  font-family: inherit;
+  font-size: 9.5px;
+}
+
+.char-keyform-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.char-keyform-section__title {
+  margin: 0;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.char-keyform-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  min-height: 28px;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(8, 11, 17, 0.35);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.char-keyform-cell:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--text);
+}
+
+.char-keyform-cell.is-default {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fde68a;
+}
+
+.char-keyform-cell.is-active {
+  border-color: rgba(94, 234, 212, 0.8);
+  background: rgba(94, 234, 212, 0.16);
+  color: #ccfbf1;
+  box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.35) inset;
+}
+
+.char-keyform-cell.is-missing {
+  border-style: dashed;
+  color: var(--text-3);
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.char-keyform-cell__badge {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+  font-family: inherit;
+  font-size: 9px;
+  line-height: 1.3;
+}
+
+.char-ref-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.char-ref-list li {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(8, 11, 17, 0.28);
+}
