@@ -66,7 +66,7 @@ pnpm format              # prettier --write
 
 **IPC**（通道常量在 `apps/desktop/src/main/channels.ts`，契约在 `packages/types/src/ipc.ts`）：
 - `agent:chat-start` / `agent:chat-cancel` / `agent:stream-event` / `agent:invoke-tool` / `agent:get-plugins` / `agent:set-plugin-enabled` / `agent:get-plugin-settings` / `agent:save-plugin-settings` / `agent:get-sessions` / `agent:create-session` / `agent:delete-session` / `agent:get-session` / `agent:confirm` / `agent:confirm-request` / `agent:confirm-resolved` / `agent:get-trace` / `agent:get-performance-config` / `agent:reload-performance-config` / `agent:get-atlas-assets`；
-- `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat`）；
+- `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat` / `trigger-voice` / `voice-hotkey`）；
 - `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/list-directory/search-files/open-file/open-folder）、`speech:synthesize` / `speech:transcribe`（主进程调用 DeepSeek `/v1/tools/tts`、`/v1/tools/asr`，返回 `SpeechServiceResult<T>`，API Key 仅留在主进程）。
 - `ipc.ts` 的 `handle/on` 包装会校验 `event.senderFrame.url`（仅信任打包/开发渲染入口），不受信任的 invoke 抛 `untrusted sender`。
 
@@ -132,14 +132,14 @@ pnpm format              # prettier --write
 ### `packages/phaser`
 
 - `petGame.ts`：`createPetGame({ parent, scale, placeholderOnly, atlas })` 创建 Phaser 4 游戏并返回句柄（销毁/更新方法）；
-- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow 等；
+- `petScene.ts`：程序化占位角色（`placeholderScene.ts` / `sceneUtils.ts`）与图集渲染；图集含 idle 动画时优先播放并隐藏占位角色，缺失或失败回退程序化角色；非 idle 动作播完后回到 idle；`lowFrequency` 待机时放慢动画并拉长提示间隔；程序化动作涵盖 idle/眨眼/点头/挥手/指向/搜索/庆祝/等待确认/跳舞/跳跃/转圈/比心/睡觉/伸懒腰/鞠躬；`sceneUtils.ts` 别名表支持 cheers/party→celebrate、dancing→dance、jumping→jump、spinning→spin、love→heart、sleepy→sleep、yawn→stretch、thanks→bow 等；说话口型：`setSpeaking(true)` 启动多档开合帧循环（`SPEAKING_MOUTH_FRAMES` 8 帧，每帧不同开合度与时长），经 `PlaceholderCharacter.setMouthOpenness(0..1)` 覆盖情绪嘴型（开心/兴奋表情下也会张嘴），`setSpeaking(false)` 归零并清理定时器，重复 `setSpeaking(true)` 不重建计时器；
 - `petController.ts`：动作/表情切换与素材回退；订阅 `pet:perform` 直接表演（清空脚本与定时器、设置情绪、播放特效与动作，支持 `durationMs` 与动作别名）；
 - `performanceRuntime.ts`：把 `@deskbuddy/core` 的演出导演接到 Phaser 场景与 React 回调（阶段节拍、气泡台词、情绪/关系更新）。
 
 ### `packages/react`
 
-- 组件：`bubbles.tsx`（气泡）、`ChatPanel.tsx`（聊天面板：自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、发送/回复结束后自动聚焦、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
-- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
+- 组件：`bubbles.tsx`（气泡；`isBubbleAutoExpirable` 判定自动过期，`streaming` 或 `pinned` 的气泡不自动消失，解除 `pinned` 后按 `durationMs` 重新计时）、`ChatPanel.tsx`（聊天面板：空内容未聚焦且未聆听时输入区收起为紧凑单行胶囊 `.db-chat__composer--compact`，聚焦/输入/聆听时展开；自动增高输入框、IME 组词/修饰键回车保护、仅停留底部时自动滚动并显示「回到底部」、Esc 清空或收起、发送后收起输入条、空状态与输入区快捷指令 `quickActions`/`onQuickAction`）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
+- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关、朗读聊天回复 `speakChatReplies`、待机主动搭话与小动作 `idleChatterEnabled` 开关与提供方、全局语音输入快捷键 `voiceShortcut` 默认 `Alt+V` 留空禁用、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
 - 样式：`styles.css`（通用主题）。
 
 ### `plugins/*`
@@ -156,17 +156,17 @@ pnpm format              # prettier --write
 ### `apps/desktop`
 
 - `src/main/index.ts`：应用启动入口（`DESKBUDDY_USER_DATA` 覆盖需在单实例锁前生效；E2E 禁用 GPU 开关 `DESKBUDDY_E2E_DISABLE_GPU=1`）；
-- `src/main/windows.ts`：`WindowManager` 管理宠物窗（无边框透明、置顶、穿透、拖拽）、聊天窗、设置窗、确认弹窗与窗口间广播；`windowState.ts` 持久化位置到 `userData/window-state.json`；
+- `src/main/windows.ts`：`WindowManager` 管理宠物窗（无边框透明、置顶、穿透、拖拽）、聊天窗、设置窗、确认弹窗与窗口间广播；`triggerVoiceShortcut()` 拉起并聚焦聊天窗后经 `pet:voice-hotkey` 通知语音输入（首次打开/未就绪时暂存并于就绪后延迟 220ms 补发）；`windowState.ts` 持久化位置到 `userData/window-state.json`；
 - `src/main/tray.ts`：托盘菜单（显示/隐藏、打开聊天、设置、退出）；
-- `src/main/shortcut.ts`：`ShortcutManager` 注册全局快捷键（`settings.pet.shortcut`，注册失败仅警告）切换聊天窗；`paths.ts` 中 `DEFAULT_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+D'`；
+- `src/main/shortcut.ts`：`ShortcutManager` 注册全局快捷键，`apply(chat, voice)` 同时管理切换聊天窗（`settings.pet.shortcut`）与语音输入（`settings.speech.voiceShortcut`，默认 `Alt+V`，留空禁用，相同则跳过语音），注册失败仅警告；`paths.ts` 中 `DEFAULT_SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+D'`，`resolveVoiceShortcutAccelerator` 解析语音快捷键；
 - `src/main/security.ts`：CSP、导航/新窗口拦截、渲染入口信任策略；
 - `src/main/atlasAssets.ts`：读取并校验图集，供 `agent:get-atlas-assets` 返回 `AtlasAssetsPayload`（含 image data URL、`loadedFrom`、errors/warnings）；目录优先级：`DESKBUDDY_ATLAS_DIR` → `userData/atlases`（含 `atlas.json`）→ 打包 `resourcesPath/atlases` → 开发 `app.getAppPath()/src/renderer/phaser/assets/atlases`；校验用 `validateAtlasDocument` + `validateAtlasAgainstConfig`，图片需在目录内且 ≤20MB；配置重载/调参变更后清缓存；
 - `src/main/ipc.ts`：所有 IPC handler（sender 校验、pendingConfirms、记住上传确认后持久化并广播设置）；
 - `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
 - `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
-- `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读）；
-- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/转个圈/比个心/挥挥手/伸个懒腰/夸夸我）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
+- `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色；聊天回复流式显示在宠物气泡中并在完成后朗读；处理 `perform` 事件与携带动作的 `phase` 直接驱动动作；点击回应按关系阶段抽取台词与动作；按设置定时触发待机主动台词/小动作，忙碌/确认弹窗/聊天窗打开/刚交互时自动延后；欢迎语附带挥手与朗读；`speakSafely` 在朗读前将气泡 `pinned: true` 使其在播报期间不自动消失，`handle.finished` 后解除并按 `speechLingerMs` 重新计时；语音状态经 `speech.onStateChange` → `petBus.emit('pet:speaking')` 驱动嘴型；工具栏麦克风调用 `pet.triggerVoice()` 唤起对话窗语音输入）；
+- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」；快捷指令：跳个舞/转个圈/比个心/挥挥手/伸个懒腰/夸夸我；语音交互：点击麦克风录音后回填输入框；窗口内长按 Alt 240ms 开始说话、松开发送（期间按其他键/失焦/Esc 取消，输入法组词时不触发）；订阅 `pet.onVoiceHotkey` 响应全局快捷键或宠物窗麦克风（点击开始、再按结束，自动发送；流式生成中或加载中则回填输入框并 toast）；Web Speech 静音自然结束后同样按模式自动发送；`deliverRef`/`startVoiceRef`/`stopVoiceRef`/`cancelVoiceRef` 保持事件回调读取最新状态）；TTS 统一由宠物窗播报（含回复朗读），避免双声；
 - `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗；
 - `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
 - `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
@@ -218,11 +218,11 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 79 个测试文件 / **1330 项** Vitest 测试：
+- 全仓 79 个测试文件 / **1334 项** Vitest 测试：
   - `packages/core`：230（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化、表演指令识别、待机演出、朗读文本工具等）；
   - `apps/editor`（`@deskbuddy/editor`）：339（编辑器模型/校验/导出、演出模拟与 core 口径一致性、导出辅助等）；
-  - `packages/react`：80（气泡/设置分区归一化/合并、DeepSeek 语音设置项、聊天快捷指令等）；
-  - `packages/phaser`：72（PetController 直接表演、表现运行时、图集 idle 与新动作占位键与场景工具）；
+  - `packages/react`：82（气泡自动过期与 pinned、设置分区归一化/合并、DeepSeek 语音与全局语音快捷键设置项、聊天快捷指令、紧凑输入条等）；
+  - `packages/phaser`：74（PetController 直接表演、表现运行时、图集 idle 与新动作占位键与场景工具、说话口型多档帧循环）；
   - `packages/agent-host`：96（注册表、Host 流式/工具/隐私/脱敏、表演短指令直出、ConfirmManager、trace、schema）；
   - `plugins/*`：164（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
   - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
@@ -241,7 +241,7 @@ pnpm format              # prettier --write
 
 ## 已知范围
 
-- 语音：ASR/TTS 支持浏览器 Web Speech、DeepSeek 云端语音（`/v1/tools/tts`、`/v1/tools/asr`，复用模型 API Key，可在语音设置切换提供方/音色/Base URL）与 mock；`openai-compatible` 旧值仍可解析但视为 `web-speech`；DeepSeek 语音合成不支持语速/音调调节（仅本地音量生效），语音识别为整段录音后转写（单次最长 120 秒、≤8 MiB）；真实麦克风/系统语音与云端语音未自动化测试（E2E 不启用真实语音）；
+- 语音：ASR/TTS 支持浏览器 Web Speech、DeepSeek 云端语音（`/v1/tools/tts`、`/v1/tools/asr`，复用模型 API Key，可在语音设置切换提供方/音色/Base URL）与 mock；`openai-compatible` 旧值仍可解析但视为 `web-speech`；DeepSeek 语音合成不支持语速/音调调节（仅本地音量生效），语音识别为整段录音后转写（单次最长 120 秒、≤8 MiB）；真实麦克风/系统语音与云端语音未自动化测试（E2E 不启用真实语音）；全局快捷键默认 `Alt+V`（Windows 无法注册裸 Alt；对话窗内仍支持长按 Alt 说话，松开发送；全局快捷键按一次开始、再按一次结束并转写发送）；
 - 系统集成：开机自启动（`app.setLoginItemSettings`）与全局快捷键的实际注册效果因平台/环境未自动化覆盖；默认快捷键配置见 `DEFAULT_PET_DISPLAY.shortcut`，注册失败仅警告；
 - 桌面端无单元测试；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 339 项单测）；
 - 编辑器导出通过浏览器逐个下载文件（JSON 与 PNG 图集），无 WebP 导出、文件夹/ZIP 打包导出；`asset-mapping.json` 已导出但桌面主进程尚未消费；分层变形为 P2 预留字段，未实现变形编辑；
