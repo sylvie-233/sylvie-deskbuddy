@@ -51,6 +51,7 @@ import type {
   AppSettings,
   AppSettingsWithoutSecrets,
   AtlasAssetsPayload,
+  CharacterModelPayload,
   BondState,
   ChatSession,
   ConfirmDecision,
@@ -80,6 +81,7 @@ import type {
 } from '@deskbuddy/types';
 import { IPC_CHANNELS } from './channels';
 import { loadAtlasAssets } from './atlasAssets';
+import { loadCharacterModel } from './characterModel';
 import { MockLlmClient } from './mockLlm';
 import { resolveShortcutAccelerator, resolveVoiceShortcutAccelerator } from './paths';
 
@@ -322,6 +324,7 @@ export class AppServices {
   private apiKey = '';
   private performancePayload: PerformanceConfigPayload | null = null;
   private atlasLoad: Promise<AtlasAssetsPayload | null> | null = null;
+  private characterModelLoad: Promise<CharacterModelPayload | null> | null = null;
   private readonly pendingConfirms = new Map<string, ConfirmRequest>();
   private sideEffects: AppSideEffects | null = null;
   private settingsQueue: Promise<void> = Promise.resolve();
@@ -558,6 +561,27 @@ export class AppServices {
       this.atlasLoad = task;
     }
     return this.atlasLoad;
+  }
+
+  // ── 角色模型包（Live2D 式数据驱动模型，缺失返回 null，校验失败返回 invalid） ──
+
+  getCharacterModelPayload(): Promise<CharacterModelPayload | null> {
+    if (!this.characterModelLoad) {
+      const task = loadCharacterModel({ userDataDir: this.userDataDir }).catch((error: unknown) => {
+        console.warn('[deskbuddy] 加载角色模型包异常，回退图集/程序化占位角色：', errorMessage(error));
+        return null;
+      });
+      this.characterModelLoad = task;
+    }
+    return this.characterModelLoad;
+  }
+
+  async reloadCharacterModel(): Promise<CharacterModelPayload | null> {
+    // 仅 reload 时清空缓存（按方案 5.2）；文件监听 v1 不做
+    this.characterModelLoad = null;
+    const payload = await this.getCharacterModelPayload();
+    this.broadcast(IPC_CHANNELS.characterModelUpdated, null);
+    return payload;
   }
 
   // ── 设置保存与其他持久化写入（串行队列） ──────────────────

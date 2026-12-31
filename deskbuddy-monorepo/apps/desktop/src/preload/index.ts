@@ -6,6 +6,7 @@ import type {
   AppSettingsWithoutSecrets,
   AtlasAssetsPayload,
   BondState,
+  CharacterModelPayload,
   ChatRequest,
   ChatSession,
   ConfirmDecision,
@@ -273,6 +274,15 @@ const api: DesktopApi = {
     },
     getAtlasAssets(): Promise<AtlasAssetsPayload | null> {
       return invoke<AtlasAssetsPayload | null>(IPC_CHANNELS.agentGetAtlasAssets);
+    },
+    getCharacterModel(): Promise<CharacterModelPayload | null> {
+      return invoke<CharacterModelPayload | null>(IPC_CHANNELS.agentGetCharacterModel);
+    },
+    reloadCharacterModel(): Promise<CharacterModelPayload | null> {
+      return invoke<CharacterModelPayload | null>(IPC_CHANNELS.agentReloadCharacterModel);
+    },
+    onCharacterModelUpdated(listener: () => void): () => void {
+      return subscribe<null>(IPC_CHANNELS.characterModelUpdated, () => listener());
     },
   },
   memory: {

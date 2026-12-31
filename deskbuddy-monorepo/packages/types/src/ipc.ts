@@ -2,6 +2,7 @@ import type { AgentStreamEvent, ChatRequest, InvokeToolRequest } from './chat';
 import type { FileMeta, FileSearchData, FileSearchFilter, OpenPathData } from './files';
 import type { MemoryCategory, MemoryEntry, MemorySaveInput } from './memory';
 import type { AtlasDocument } from './atlas';
+import type { CharacterModelPayload } from './characterModel';
 import type { BondState, LineTemplate, PerformancePool, PerformanceTuning } from './mood';
 import type { ConfirmDecision, ConfirmRequest, PluginResult, PluginSummary } from './plugin';
 import type { ChatSession, SessionEvent, SessionMeta } from './session';
@@ -67,6 +68,15 @@ export interface AgentApi {
   onPerformanceConfig(listener: (payload: PerformanceConfigPayload) => void): () => void;
   /** 获取编辑器导出的图集资源；未导出或校验失败返回 null（回退程序化占位角色） */
   getAtlasAssets(): Promise<AtlasAssetsPayload | null>;
+  /**
+   * 获取角色模型包（model.json + textures/*）。
+   * 各候选目录均未找到模型包返回 null；找到但校验/读取失败返回 status:'invalid'（宠物窗回退图集/占位角色）。
+   */
+  getCharacterModel(): Promise<CharacterModelPayload | null>;
+  /** 清除模型缓存并重读，随后向所有窗口广播 character:model-updated */
+  reloadCharacterModel(): Promise<CharacterModelPayload | null>;
+  /** 订阅角色模型重载广播（宠物窗据此重新拉取模型） */
+  onCharacterModelUpdated(listener: () => void): () => void;
 }
 
 export interface MemoryApi {

@@ -262,6 +262,8 @@ export function registerIpc(deps: { services: AppServices; windows: WindowManage
   handle(IPC_CHANNELS.agentGetPerformanceConfig, () => services.getPerformancePayload());
   handle(IPC_CHANNELS.agentReloadPerformanceConfig, () => services.reloadPerformanceConfig());
   handle(IPC_CHANNELS.agentGetAtlasAssets, () => services.getAtlasPayload());
+  handle(IPC_CHANNELS.agentGetCharacterModel, () => services.getCharacterModelPayload());
+  handle(IPC_CHANNELS.agentReloadCharacterModel, () => services.reloadCharacterModel());
 
   // ── Memory ───────────────────────────────────────────────
 

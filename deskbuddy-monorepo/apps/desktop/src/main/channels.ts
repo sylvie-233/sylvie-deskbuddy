@@ -22,7 +22,10 @@ export const IPC_CHANNELS = {
   agentGetPerformanceConfig: 'agent:get-performance-config',
   agentReloadPerformanceConfig: 'agent:reload-performance-config',
   agentGetAtlasAssets: 'agent:get-atlas-assets',
+  agentGetCharacterModel: 'agent:get-character-model',
+  agentReloadCharacterModel: 'agent:reload-character-model',
   performanceConfig: 'performance:config',
+  characterModelUpdated: 'character:model-updated',
 
   // pet
   petAgentEvent: 'pet:agent-event',
