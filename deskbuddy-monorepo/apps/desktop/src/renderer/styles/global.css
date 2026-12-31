@@ -67,35 +67,86 @@ body.window-pet #root {
   -webkit-user-select: none;
 }
 
+/* 工具栏贴近角色右侧悬浮：竖排胶囊，避免位于窗口顶部远离人物 */
 .pet-toolbar-wrap {
   position: absolute;
-  top: 10px;
-  left: 50%;
+  right: 10px;
+  bottom: 84px;
   z-index: 30;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   width: max-content;
-  max-width: calc(100% - 16px);
-  transform: translateX(-50%);
   pointer-events: none;
 }
 
 .pet-toolbar-wrap .db-toolbar {
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
   pointer-events: auto;
 }
 
+.pet-toolbar-wrap .db-toolbar__divider {
+  width: 22px;
+  height: 1px;
+  margin: 2px 0;
+}
+
+/* 气泡锚定在角色头顶上方，最新一条靠近角色，旧气泡向上堆叠 */
 .pet-bubbles {
   position: absolute;
-  top: 64px;
-  left: 50%;
+  right: 16px;
+  bottom: 348px;
+  left: 16px;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: min(360px, calc(100% - 24px));
-  transform: translateX(-50%);
+  align-items: center;
   pointer-events: none;
+}
+
+.pet-bubbles .db-bubble {
+  border-radius: 18px;
+}
+
+/* 最新气泡底部的对话尾巴指向角色 */
+.pet-bubbles .db-bubble-layer > .db-bubble:last-child {
+  position: relative;
+}
+
+.pet-bubbles .db-bubble-layer > .db-bubble:last-child::after {
+  content: '';
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-right: 1px solid var(--db-bubble-line-border);
+  border-bottom: 1px solid var(--db-bubble-line-border);
+  border-bottom-right-radius: 2px;
+  background: var(--db-bubble-line-bg);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.pet-bubbles .db-bubble-layer > .db-bubble--process:last-child::after {
+  border-color: var(--db-bubble-process-border);
+  background: var(--db-bubble-process-bg);
+}
+
+.pet-bubbles .db-bubble-layer > .db-bubble--confirm:last-child::after {
+  border-color: var(--db-bubble-confirm-border);
+  background: var(--db-bubble-confirm-bg);
+}
+
+.pet-bubbles .db-bubble-layer > .db-bubble--error:last-child::after {
+  border-color: var(--db-bubble-error-border);
+  background: var(--db-bubble-error-bg);
+}
+
+.pet-bubbles .db-bubble-layer > .db-bubble--system:last-child::after {
+  border-color: var(--db-bubble-system-border);
+  background: var(--db-bubble-system-bg);
 }
 
 .pet-stage {
