@@ -12,6 +12,7 @@ export * from './sceneUtils';
 export * from './placeholderScene';
 export * from './petScene';
 export * from './petGame';
+export * from './characterModelRuntime';
 
 // ── 重导出 @deskbuddy/core 的表演/状态模型 ──────────────────────────────
 export {

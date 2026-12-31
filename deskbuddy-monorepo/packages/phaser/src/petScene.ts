@@ -2,12 +2,21 @@ import Phaser from 'phaser';
 import type {
   AtlasAnimation,
   AtlasDocument,
+  CharacterModelDocument,
+  CharacterMotionEvent,
   PetAction,
   PetEmotion,
   PetReadyPayload,
 } from '@deskbuddy/types';
-import { DEFAULT_PERFORMANCE_TUNING, PET_EMOTIONS, petBus } from '@deskbuddy/core';
+import {
+  DEFAULT_PERFORMANCE_TUNING,
+  PET_EMOTIONS,
+  SPEAKING_MOUTH_FRAMES,
+  petBus,
+} from '@deskbuddy/core';
 import type { PetBus } from './performanceRuntime';
+import type { CharacterImageLoader } from './characterModelRuntime';
+import { CharacterModelRuntime } from './characterModelRuntime';
 import type {
   PetActionPlaybackOptions,
   PetEffectPlaybackOptions,
@@ -16,6 +25,7 @@ import type {
 import {
   buildPhaserAtlasData,
   eventScreenPosition,
+  extractAssetName,
   isIdleAtlasAnimationName,
   normalizeAtlasKey,
   normalizePetActionName,
@@ -40,20 +50,6 @@ export const DRAG_THRESHOLD_PX = 4;
 const CLICK_BLINK_DURATION_MS = 320;
 const MIN_ACTION_DURATION_MS = 80;
 const MAX_ACTION_DURATION_MS = 15000;
-/**
- * 说话口型序列：开合度有明显大小变化，间隔略有节奏差异，
- * 避免固定 140ms 开关切换显得机械或“嘴不动”。
- */
-const SPEAKING_MOUTH_FRAMES: ReadonlyArray<{ openness: number; durationMs: number }> = [
-  { openness: 1, durationMs: 120 },
-  { openness: 0.28, durationMs: 95 },
-  { openness: 0.78, durationMs: 115 },
-  { openness: 0.12, durationMs: 90 },
-  { openness: 0.92, durationMs: 110 },
-  { openness: 0.42, durationMs: 100 },
-  { openness: 0.68, durationMs: 105 },
-  { openness: 0.2, durationMs: 95 },
-];
 const BLINK_CLOSE_MS = 120;
 const MAX_PENDING_EFFECTS = 8;
 const PET_EMOTION_SET = new Set<string>(PET_EMOTIONS);
@@ -112,6 +108,14 @@ export interface PetAtlasOptions {
   baseUrl?: string;
 }
 
+/** 可选角色模型包（Live2D 式数据驱动分层模型）：优先于图集与程序化占位角色 */
+export interface PetCharacterModelOptions {
+  /** 已通过主进程校验的 model.json 文档 */
+  document: CharacterModelDocument;
+  /** image name → data URL */
+  images: Record<string, string>;
+}
+
 /** PetScene 构造参数 */
 export interface PetSceneOptions {
   width?: number;
@@ -120,7 +124,13 @@ export interface PetSceneOptions {
   bus?: PetBus | null;
   /** 可选图集；缺省或加载失败时使用程序化占位角色 */
   atlas?: PetAtlasOptions;
-  /** 仅使用占位资源（忽略 atlas） */
+  /** 可选角色模型包；优先于图集与占位角色，运行失败时回退图集/占位角色 */
+  characterModel?: PetCharacterModelOptions;
+  /** 可注入模型图片解码器（测试/特殊环境） */
+  characterImageLoader?: CharacterImageLoader;
+  /** 模型动作事件回调（effect/expression）；effect 已同时交给特效层 */
+  onCharacterModelEvent?: (event: CharacterMotionEvent) => void;
+  /** 仅使用占位资源（忽略 atlas 与 characterModel） */
   placeholderOnly?: boolean;
   /** 无交互多久后进入待机降频，默认 30000ms */
   idleLowFrequencyMs?: number;
@@ -183,6 +193,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private readonly nowFn: () => number;
   private readonly atlasOptions: PetAtlasOptions | undefined;
   private readonly atlasKey: string;
+  private readonly characterModelOptions: PetCharacterModelOptions | undefined;
+  private readonly characterImageLoader: CharacterImageLoader | undefined;
+  private readonly onCharacterModelEvent: ((event: CharacterMotionEvent) => void) | undefined;
   private readonly idleLowFrequencyMs: number;
   private readonly onDragMove: ((dx: number, dy: number) => void) | undefined;
   private readonly onDragEnd: (() => void) | undefined;
@@ -194,6 +207,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private atlasSpriteScale = 1;
   private atlasReady = false;
   private atlasLoadFailed = false;
+  private modelRuntime: CharacterModelRuntime | null = null;
+  private modelSetupToken = 0;
+  private modelFailed = false;
   private readonly atlasAnimationMap = new Map<string, string>();
   private hitZone: Phaser.GameObjects.Zone | null = null;
   private canvasElement: HTMLCanvasElement | null = null;
@@ -217,7 +233,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private idleActive = false;
 
   private actionActive = false;
-  private actionName: PetAction | null = null;
+  private actionName: string | null = null;
   private actionToken = 0;
   private readonly actionTweens = new Set<Phaser.Tweens.Tween>();
   private readonly actionTimers = new Set<Phaser.Time.TimerEvent>();
@@ -248,6 +264,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     this.nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
     this.atlasOptions = options.placeholderOnly ? undefined : options.atlas;
     this.atlasKey = normalizeAtlasKey(this.atlasOptions?.key);
+    this.characterModelOptions = options.placeholderOnly ? undefined : options.characterModel;
+    this.characterImageLoader = options.characterImageLoader;
+    this.onCharacterModelEvent = options.onCharacterModelEvent;
     this.idleLowFrequencyMs = normalizeNonNegative(
       options.idleLowFrequencyMs,
       DEFAULT_PERFORMANCE_TUNING.idleLowFrequencyAfterMs,
@@ -281,7 +300,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     return this.actionActive;
   }
 
-  get currentAction(): PetAction | null {
+  get currentAction(): string | null {
     return this.actionName;
   }
 
@@ -333,6 +352,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     this.effects = new PlaceholderEffectLayer(this, this.character.baseX, this.character.baseY);
 
     this.setupAtlas();
+    void this.setupCharacterModel();
     this.setupInput();
 
     this.character.setEmotion(this.currentEmotion);
@@ -371,6 +391,8 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
    */
   playAtlasAnimation(actionName: string): boolean {
     if (this.sceneDestroyed || !this.created) return false;
+    // 模型模式优先：不再切回图集
+    if (this.modelRuntime) return false;
     const normalized = normalizePetActionName(actionName);
 
     if (normalized === 'idle') {
@@ -413,14 +435,27 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
    */
   playAction(actionName: string, opts?: PetActionPlaybackOptions): void {
     if (this.sceneDestroyed) return;
+    const requestedEmotion =
+      opts?.emotion && PET_EMOTION_SET.has(opts.emotion) ? opts.emotion : null;
+
+    // 模型包加载中：暂存最近一次动作请求，首帧就绪后播放（期间不回退到占位动作）
+    if (this.characterModelOptions && !this.modelFailed && !this.modelRuntime) {
+      this.pendingAction = { actionName, opts };
+      if (requestedEmotion) this.applyEmotion(requestedEmotion);
+      return;
+    }
+
+    if (this.modelRuntime) {
+      this.playModelAction(actionName, requestedEmotion);
+      return;
+    }
+
     if (!this.created) {
       this.pendingAction = { actionName, opts };
       return;
     }
 
     const normalized = normalizePetActionName(actionName);
-    const requestedEmotion =
-      opts?.emotion && PET_EMOTION_SET.has(opts.emotion) ? opts.emotion : null;
     const duration = normalizeDurationMs(opts?.durationMs, ACTION_DURATIONS[normalized]);
 
     this.markActivity();
@@ -474,6 +509,17 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     }
     this.markActivity();
     this.currentSpeaking = next;
+    if (this.modelRuntime) {
+      // 模型模式下口型由 core 的 SpeakingMouthState 覆盖 mouthOpen 参数
+      this.stopSpeakingTimerOnly();
+      this.modelRuntime.setSpeaking(next);
+      return;
+    }
+    if (this.characterModelOptions && !this.modelFailed) {
+      // 模型包加载中：等待首帧就绪后同步说话状态，不驱动占位口型
+      this.stopSpeakingTimerOnly();
+      return;
+    }
     if (next) {
       // 已在说话时保持当前口型节拍，避免重复事件导致口型频繁从头开始
       if (!this.speakingTimer) this.startSpeakingLoop();
@@ -549,6 +595,123 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   destroyScene(): void {
     if (this.resourcesCleaned) return;
     this.cleanupResources();
+  }
+
+  /** 每帧驱动模型运行时；动作自然结束后同步场景的动作状态 */
+  override update(_time: number, delta: number): void {
+    if (this.sceneDestroyed || !this.created) return;
+    const runtime = this.modelRuntime;
+    if (!runtime) return;
+    const dt = typeof delta === 'number' && Number.isFinite(delta) && delta > 0 ? Math.min(delta, 1000) : 0;
+    try {
+      runtime.update(dt);
+    } catch {
+      // 单帧求值异常不应中断场景循环；运行时内部状态保持上一帧
+    }
+    if (this.actionActive && !runtime.isActionActive) {
+      this.actionActive = false;
+      this.actionName = null;
+      this.startIdleLoop();
+    }
+  }
+
+  // ── 角色模型包接入 ─────────────────────────────────────────────────────
+
+  /**
+   * 播放模型动作：动作名直接透传给模型 Motion（支持自定义动作），
+   * 模型未定义该动作时不回退到程序化占位动作，仅保留表情/台词并回到待机。
+   */
+  private playModelAction(actionName: string, requestedEmotion: PetEmotion | null): void {
+    const runtime = this.modelRuntime;
+    if (!runtime) return;
+    this.markActivity();
+    this.cancelAction();
+    this.stopIdleLoop();
+    if (requestedEmotion) this.applyEmotion(requestedEmotion);
+
+    const rawName = extractAssetName(actionName);
+    if (!rawName) {
+      this.startIdleLoop();
+      return;
+    }
+    const normalized = normalizePetActionName(actionName);
+    let played = runtime.playAction(rawName);
+    if (!played) {
+      const lower = rawName.toLowerCase();
+      if (lower !== rawName) played = runtime.playAction(lower);
+      if (!played && normalized !== 'idle') played = runtime.playAction(normalized);
+    }
+    if (!played) {
+      this.startIdleLoop();
+      return;
+    }
+    const current = runtime.currentAction;
+    if (!current || current === 'idle') {
+      this.startIdleLoop();
+      return;
+    }
+    this.actionActive = true;
+    this.actionName = current;
+  }
+
+  /** 异步创建模型运行时（图片解码 + 纹理 + Mesh2D）；失败时回退图集/程序化占位角色 */
+  private async setupCharacterModel(): Promise<void> {
+    const options = this.characterModelOptions;
+    if (!options) return;
+    const token = ++this.modelSetupToken;
+    try {
+      const runtime = await CharacterModelRuntime.create({
+        scene: this,
+        document: options.document,
+        images: options.images,
+        width: this.petWidth,
+        height: this.petHeight,
+        ...(this.characterImageLoader ? { imageLoader: this.characterImageLoader } : {}),
+        onEvent: (event) => {
+          if (this.sceneDestroyed) return;
+          if (event.type === 'effect') {
+            this.effects?.play(event.effect, {});
+          }
+          try {
+            this.onCharacterModelEvent?.(event);
+          } catch {
+            // 忽略宿主事件回调异常
+          }
+        },
+      });
+      if (this.sceneDestroyed || token !== this.modelSetupToken) {
+        runtime.destroy();
+        return;
+      }
+      this.modelRuntime = runtime;
+      this.stopIdleLoop();
+      this.stopSpeakingTimerOnly();
+      this.cancelAction();
+      runtime.setEmotion(this.currentEmotion);
+      runtime.setSpeaking(this.currentSpeaking);
+      this.hideNonModelLayers();
+      const pending = this.pendingAction;
+      this.pendingAction = null;
+      if (pending) {
+        this.playAction(pending.actionName, pending.opts);
+      } else {
+        this.startIdleLoop();
+      }
+    } catch (error) {
+      if (this.sceneDestroyed || token !== this.modelSetupToken) return;
+      this.modelFailed = true;
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn('[deskbuddy] 角色模型运行时初始化失败，回退图集/程序化占位角色：', detail);
+      this.character?.setEmotion(this.currentEmotion);
+      const pending = this.pendingAction;
+      this.pendingAction = null;
+      if (pending) {
+        this.playAction(pending.actionName, pending.opts);
+      } else {
+        if (this.currentSpeaking) this.startSpeakingLoop();
+        this.startIdleLoop();
+      }
+    }
   }
 
   // ── 画布、图集与输入初始化 ─────────────────────────────────────────────
@@ -817,6 +980,12 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   private startIdleLoop(): boolean {
     if (!this.created || this.sceneDestroyed || this.actionActive) return false;
     this.stopIdleLoop();
+    // 模型模式：待机由模型运行时内部的 idle motion + 自动眨眼驱动，隐藏图集/占位角色
+    if (this.modelRuntime) {
+      this.hideNonModelLayers();
+      this.idleActive = true;
+      return true;
+    }
     const character = this.character;
     if (!character) return false;
 
@@ -963,9 +1132,9 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   // ── 说话 / 表情 / 图集切换 ─────────────────────────────────────────────
 
   private applyEmotion(emotion: PetEmotion): void {
-    if (this.currentEmotion === emotion) return;
     this.currentEmotion = emotion;
     this.character?.setEmotion(emotion);
+    this.modelRuntime?.setEmotion(emotion);
   }
 
   private startSpeakingLoop(): void {
@@ -1006,6 +1175,19 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
     this.speakingFrameIndex = 0;
     this.character?.setSpeaking(false);
     this.character?.setMouthOpenness?.(0);
+    this.modelRuntime?.setSpeaking(false);
+  }
+
+  private hideNonModelLayers(): void {
+    if (this.atlasSprite) {
+      try {
+        this.atlasSprite.stop();
+      } catch {
+        // 忽略已停止动画
+      }
+      this.atlasSprite.setVisible(false);
+    }
+    this.character?.setVisible(false);
   }
 
   private showProceduralCharacter(): void {
@@ -1016,6 +1198,10 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
         // 忽略已停止动画
       }
       this.atlasSprite.setVisible(false);
+    }
+    if (this.modelRuntime) {
+      this.character?.setVisible(false);
+      return;
     }
     this.character?.setVisible(true);
   }
@@ -1030,6 +1216,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
 
   /** 播放图集 idle 循环并隐藏程序化占位角色；播放失败时回退程序化角色并返回 false */
   private tryPlayAtlasIdleAnimation(): boolean {
+    if (this.modelRuntime) return false;
     if (!this.atlasReady || !this.atlasSprite || !this.character) return false;
     const animationKey = this.resolveAtlasIdleAnimationKey();
     if (!animationKey) return false;
@@ -1052,6 +1239,7 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
   }
 
   private tryPlayAtlasAnimation(actionName: PetAction): boolean {
+    if (this.modelRuntime) return false;
     if (!this.atlasReady || !this.atlasSprite || !this.character) return false;
     const animationKey = this.atlasAnimationMap.get(actionName.toLowerCase());
     if (!animationKey || !this.anims.exists(animationKey)) return false;
@@ -2459,8 +2647,18 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
       }
       this.atlasSprite.setVisible(false);
     }
-    this.character?.setVisible(true);
-    this.character?.resetPose();
+    if (this.modelRuntime) {
+      // 模型模式：停止模型动作层并保持占位角色隐藏，待机由模型 idle motion 接管
+      try {
+        this.modelRuntime.stopAction();
+      } catch {
+        // 忽略已销毁运行时
+      }
+      this.character?.setVisible(false);
+    } else {
+      this.character?.setVisible(true);
+      this.character?.resetPose();
+    }
     this.actionActive = false;
     this.actionName = null;
   }
@@ -2526,6 +2724,13 @@ export class PetScene extends Phaser.Scene implements PetSceneAdapter {
       // 忽略图集精灵销毁异常
     }
     this.atlasSprite = null;
+    this.modelSetupToken += 1;
+    try {
+      this.modelRuntime?.destroy();
+    } catch {
+      // 忽略模型运行时销毁异常
+    }
+    this.modelRuntime = null;
     try {
       this.hitZone?.destroy();
     } catch {

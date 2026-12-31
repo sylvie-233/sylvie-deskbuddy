@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import type { PetReadyPayload } from '@deskbuddy/types';
+import type { CharacterMotionEvent, PetReadyPayload } from '@deskbuddy/types';
 import type { PetBus } from './performanceRuntime';
 import { PetController } from './petController';
-import type { PetAtlasOptions, PetSceneOptions } from './petScene';
+import type { PetAtlasOptions, PetCharacterModelOptions, PetSceneOptions } from './petScene';
 import { DEFAULT_PET_HEIGHT, DEFAULT_PET_WIDTH, PetScene } from './petScene';
 
 const NON_TRANSPARENT_BACKGROUND = 0xfff7f2;
@@ -21,6 +21,10 @@ export interface PetGameOptions {
   placeholderOnly?: boolean;
   /** 可选图集资源；缺省或加载失败时自动回退程序化占位角色 */
   atlas?: PetAtlasOptions;
+  /** 可选角色模型包；优先于图集与占位角色，加载失败时回退 */
+  characterModel?: PetCharacterModelOptions;
+  /** 模型动作事件回调（可选，供宿主叠加额外效果） */
+  onCharacterModelEvent?: (event: CharacterMotionEvent) => void;
   /** 无交互多久后待机降频，默认取核心默认 30000ms */
   idleLowFrequencyMs?: number;
   /** 拖拽移动回调（屏幕坐标增量），主项目接到 window.deskBuddy.pet.moveBy */
@@ -88,12 +92,15 @@ export function createPetGame(options: PetGameOptions): PetGameHandle {
   const height = normalizeDimension(options.height, DEFAULT_PET_HEIGHT);
   const transparent = options.transparent !== false;
   const atlas = options.placeholderOnly ? undefined : options.atlas;
+  const characterModel = options.placeholderOnly ? undefined : options.characterModel;
 
   const sceneOptions: PetSceneOptions = {
     width,
     height,
     bus: options.bus,
     atlas,
+    ...(characterModel ? { characterModel } : {}),
+    ...(options.onCharacterModelEvent ? { onCharacterModelEvent: options.onCharacterModelEvent } : {}),
     placeholderOnly: options.placeholderOnly,
     idleLowFrequencyMs: options.idleLowFrequencyMs,
     onDragMove: options.onDragMove,

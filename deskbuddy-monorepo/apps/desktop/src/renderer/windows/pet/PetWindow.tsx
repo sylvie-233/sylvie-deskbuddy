@@ -23,6 +23,7 @@ import type {
   AppSettingsWithoutSecrets,
   AtlasAssetsPayload,
   BondState,
+  CharacterModelPayload,
   BubbleKind,
   BubbleMessage,
   PerformanceConfigPayload,
@@ -41,6 +42,11 @@ import {
   isValidAtlasPayload,
   scriptHoldMs,
 } from '../../lib/performance';
+import {
+  characterModelSignature,
+  isValidCharacterModelPayload,
+  logCharacterModelDiagnostics,
+} from '../../lib/characterModel';
 import { SettingsAwareTtsProvider, readSpeechAvailability, speechSettingsFrom } from '../../lib/speech';
 import { useBubbleStore } from '../../stores/bubbleStore';
 import type { BubbleInput } from '../../stores/bubbleStore';
@@ -104,6 +110,18 @@ async function readAtlasAssetsSafe(): Promise<AtlasAssetsPayload | null> {
     const agent = window.deskBuddy?.agent;
     if (!agent || typeof agent.getAtlasAssets !== 'function') return null;
     const payload = await agent.getAtlasAssets();
+    return payload ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 读取角色模型包；preload 尚未提供该方法或调用失败时回退 null */
+async function readCharacterModelSafe(): Promise<CharacterModelPayload | null> {
+  try {
+    const agent = window.deskBuddy?.agent;
+    if (!agent || typeof agent.getCharacterModel !== 'function') return null;
+    const payload = await agent.getCharacterModel();
     return payload ?? null;
   } catch {
     return null;
@@ -645,16 +663,23 @@ export function PetWindow() {
 
     const setup = async () => {
       let currentAtlasSignature = 'placeholder';
+      let currentModelSignature = 'none';
       let atlasReloadSeq = 0;
+      let modelReloadSeq = 0;
+      let currentAtlas: AtlasAssetsPayload | null = null;
+      let currentModel: CharacterModelPayload | null = null;
 
-      const [perfResult, snapshotResult, bondResult, atlasResult] = await Promise.all([
-        readPerformanceConfigSafe(),
-        readSettingsSnapshotSafe(),
-        readBondSafe(),
-        readAtlasAssetsSafe(),
-      ]);
+      const [perfResult, snapshotResult, bondResult, atlasResult, modelResult] =
+        await Promise.all([
+          readPerformanceConfigSafe(),
+          readSettingsSnapshotSafe(),
+          readBondSafe(),
+          readAtlasAssetsSafe(),
+          readCharacterModelSafe(),
+        ]);
       if (disposed) return;
       logAtlasDiagnostics(atlasResult);
+      logCharacterModelDiagnostics(modelResult);
 
       if (snapshotResult?.settings) {
         settingsRef.current = snapshotResult.settings;
@@ -734,20 +759,35 @@ export function PetWindow() {
       const runtime = new PerformanceRuntime(runtimeOptions);
       runtimeRef.current = runtime;
 
-      // 创建 Phaser 角色：有合法图集时加载图集，否则回退程序化占位角色
-      const createGameForAtlas = (atlas: AtlasAssetsPayload | null): PetGameHandle => {
+      // 创建 Phaser 角色：模型包优先，其次图集，均不可用时回退程序化占位角色
+      const createGameForAtlas = (
+        atlas: AtlasAssetsPayload | null,
+        model: CharacterModelPayload | null,
+      ): PetGameHandle => {
         const parent = phaserParentRef.current;
         if (!parent) throw new Error('宠物舞台容器未就绪');
         const display = settingsRef.current?.pet ?? DEFAULT_PET_DISPLAY;
+        const validModel = isValidCharacterModelPayload(model) ? model : null;
+        const hasVisual = atlas !== null || validModel !== null;
         return createPetGame({
           parent,
           width: DEFAULT_PET_WIDTH,
           height: DEFAULT_PET_HEIGHT,
           transparent: true,
-          ...(atlas
+          ...(hasVisual
             ? {
                 placeholderOnly: false,
-                atlas: { document: atlas.document, imageUrl: atlas.imageDataUrl },
+                ...(atlas
+                  ? { atlas: { document: atlas.document, imageUrl: atlas.imageDataUrl } }
+                  : {}),
+                ...(validModel
+                  ? {
+                      characterModel: {
+                        document: validModel.document,
+                        images: validModel.images,
+                      },
+                    }
+                  : {}),
               }
             : { placeholderOnly: true }),
           idleLowFrequencyMs: display.idleLowFrequencyMs,
@@ -767,7 +807,10 @@ export function PetWindow() {
       };
 
       // 销毁旧句柄并创建新句柄；旧句柄 destroy 会释放控制器订阅、场景计时器与 Phaser 实例
-      const replaceGame = (atlas: AtlasAssetsPayload | null): void => {
+      const replaceGame = (
+        atlas: AtlasAssetsPayload | null,
+        model: CharacterModelPayload | null,
+      ): void => {
         const previous = gameRef.current;
         if (previous) {
           gameRef.current = null;
@@ -778,7 +821,7 @@ export function PetWindow() {
           }
         }
         try {
-          const game = createGameForAtlas(atlas);
+          const game = createGameForAtlas(atlas, model);
           gameRef.current = game;
           stageReadyRef.current = true;
           setInitError(null);
@@ -800,12 +843,30 @@ export function PetWindow() {
         const signature = atlasPayloadSignature(nextAtlas);
         if (signature === currentAtlasSignature) return;
         currentAtlasSignature = signature;
-        replaceGame(nextAtlas);
+        currentAtlas = nextAtlas;
+        replaceGame(currentAtlas, currentModel);
+      };
+
+      const reloadCharacterModel = async (): Promise<void> => {
+        const seq = ++modelReloadSeq;
+        const payload = await readCharacterModelSafe();
+        if (disposed || seq !== modelReloadSeq) return;
+        logCharacterModelDiagnostics(payload);
+        const nextModel = isValidCharacterModelPayload(payload) ? payload : null;
+        const signature = characterModelSignature(nextModel);
+        if (signature === currentModelSignature) return;
+        currentModelSignature = signature;
+        currentModel = nextModel;
+        replaceGame(currentAtlas, currentModel);
       };
 
       const initialAtlas = isValidAtlasPayload(atlasResult) ? atlasResult : null;
+      const initialModel = isValidCharacterModelPayload(modelResult) ? modelResult : null;
+      currentAtlas = initialAtlas;
+      currentModel = initialModel;
       currentAtlasSignature = atlasPayloadSignature(initialAtlas);
-      replaceGame(initialAtlas);
+      currentModelSignature = characterModelSignature(initialModel);
+      replaceGame(initialAtlas, initialModel);
 
       // ── petBus 事件：演出 / 点击 / 进度气泡 ─────────────────────────────
       const handlePerformance = (payload: PetPerformancePayload) => {
@@ -1142,6 +1203,13 @@ export function PetWindow() {
       subscribe(() => window.deskBuddy.pet.onSettingsUpdated(handleSettingsUpdated));
       subscribe(() => window.deskBuddy.pet.onBondChange(handleBondBroadcast));
       subscribe(() => window.deskBuddy.agent.onPerformanceConfig(handlePerformanceConfig));
+      if (typeof window.deskBuddy.agent.onCharacterModelUpdated === 'function') {
+        subscribe(() =>
+          window.deskBuddy.agent.onCharacterModelUpdated(() => {
+            void reloadCharacterModel().catch(() => undefined);
+          }),
+        );
+      }
 
       // 每 500ms 驱动一次运行时 tick（超时回落与长任务进度）
       tickTimer = setInterval(() => {
