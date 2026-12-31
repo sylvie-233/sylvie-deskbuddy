@@ -8,122 +8,215 @@ highlighter: shiki
 lineNumbers: false
 transition: fade
 colorSchema: dark
-layout: cover
-background: '#0f1117'
 ---
 
-# Sylvie DeskBuddy
-
-<div class="mt-2 text-xl opacity-80">住在桌面的 AI 萌宠 · 本地 Agent</div>
-
-<div class="mt-10 flex justify-center gap-3 text-sm">
-  <span class="px-3 py-1 rounded-full bg-white/10">Electron</span>
-  <span class="px-3 py-1 rounded-full bg-white/10">React 19</span>
-  <span class="px-3 py-1 rounded-full bg-white/10">Phaser 4</span>
-  <span class="px-3 py-1 rounded-full bg-white/10">Live2D 式数据驱动</span>
-  <span class="px-3 py-1 rounded-full bg-white/10">MCP</span>
-</div>
-
----
-layout: two-cols
----
-
-# 会「活」在你桌面上的伙伴
-
-- **桌面宠物**：透明置顶、可拖拽、待机主动互动
-- **自然对话**：流式聊天，气泡逐字跟随语音
-- **语音交互**：长按 `Alt` 或 `Alt+V` 全局说话
-- **心情与关系**：心情随对话变化，从陌生到亲近
-- **本地优先**：数据与密钥都保存在本机
-
-::right::
-
-<div class="flex flex-row items-end justify-center gap-3 h-full pl-2">
-  <img src="/screenshots/pet.png" class="rounded-lg shadow-xl max-h-80 w-auto" alt="宠物窗" />
-  <img src="/screenshots/chat.png" class="rounded-lg shadow-xl max-h-80 w-auto" alt="聊天窗" />
+<div class="db-hero">
+  <div>
+    <div class="db-eyebrow">DESKTOP AI COMPANION</div>
+    <h1 class="db-title">Sylvie<br><span class="db-gradient-text">DeskBuddy</span></h1>
+    <p class="db-tagline">住在桌面的 AI 萌宠<br>会陪伴 · 有情绪 · 能替你办事</p>
+    <div class="db-pills">
+      <span>🐾 桌面宠物</span>
+      <span>🎙️ 语音对话</span>
+      <span>🤖 本地 Agent</span>
+    </div>
+    <div class="db-meta">Electron · React 19 · Phaser 4 · Live2D 式数据驱动 · MCP</div>
+  </div>
+  <div class="db-hero-stage">
+    <div class="db-glow"></div>
+    <img src="/screenshots/chat.png" class="db-hero-chat" alt="聊天窗" />
+    <img src="/screenshots/pet.png" class="db-hero-pet" alt="宠物窗" />
+  </div>
 </div>
 
 ---
 layout: default
 ---
 
-# 不只是卖萌：真正能办事
-
-<div class="grid grid-cols-2 gap-x-10 gap-y-6 mt-6 text-sm">
+<div class="db-slide">
   <div>
-    <div class="text-base font-semibold mb-1">🧠 记忆与人格</div>
-    <div class="opacity-75 leading-relaxed">偏好与事实长期记忆，人格只读保护</div>
-    <div class="text-base font-semibold mt-5 mb-1">🔌 内置插件</div>
-    <div class="opacity-75 leading-relaxed">文件、文档、笔记、待办、联网搜索、定时任务</div>
+    <div class="db-kicker">01 · 陪伴体验</div>
+    <h1 class="db-h1">不是又一个聊天框，<br><span class="db-gradient-text">是住在桌面的伙伴</span></h1>
   </div>
+  <div class="db-two-col">
+    <div class="db-feature-list">
+      <div class="db-feature">
+        <div class="db-feature-icon">🐾</div>
+        <div>
+          <div class="db-feature-title">桌面上的陪伴</div>
+          <div class="db-feature-desc">透明置顶、可拖拽；待机时会主动搭话、做小动作</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">💬</div>
+        <div>
+          <div class="db-feature-title">像朋友一样聊天</div>
+          <div class="db-feature-desc">流式回复、逐字气泡，跟随语音朗读</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">🎙️</div>
+        <div>
+          <div class="db-feature-title">开口就能聊</div>
+          <div class="db-feature-desc">长按 Alt 说话，Alt+V 全局唤起，说完自动发送</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">💜</div>
+        <div>
+          <div class="db-feature-title">会成长的关系</div>
+          <div class="db-feature-desc">心情随对话变化，从陌生一步步走到亲近</div>
+        </div>
+      </div>
+    </div>
+    <div class="db-shot-pair">
+      <img src="/screenshots/pet.png" alt="宠物窗" />
+      <img src="/screenshots/chat.png" alt="聊天窗" />
+    </div>
+  </div>
+</div>
+
+---
+layout: default
+---
+
+<div class="db-slide">
   <div>
-    <div class="text-base font-semibold mb-1">🧩 MCP 接入</div>
-    <div class="opacity-75 leading-relaxed">stdio / HTTP，可接云效 200+ 工具</div>
-    <div class="text-base font-semibold mt-5 mb-1">🛡️ 隐私与安全</div>
-    <div class="opacity-75 leading-relaxed">隐私模式、授权目录、危险操作确认、密钥加密</div>
+    <div class="db-kicker">02 · 本地 Agent</div>
+    <h1 class="db-h1">不只是陪聊，<span class="db-gradient-text">更能替你办事</span></h1>
+    <p class="db-sub">能力都跑在你的电脑上，数据与密钥留在本机。</p>
+  </div>
+  <div class="db-bento">
+    <div class="db-bento-card">
+      <div class="db-bento-icon">🔌</div>
+      <div class="db-bento-title">内置插件</div>
+      <div class="db-bento-desc">文件搜索、文档摘要、笔记、待办、角色动作，开箱即用</div>
+    </div>
+    <div class="db-bento-card">
+      <div class="db-bento-icon">🌐</div>
+      <div class="db-bento-title">联网搜索</div>
+      <div class="db-bento-desc">免密钥搜索，读取网页正文，信息不再过时</div>
+    </div>
+    <div class="db-bento-card is-accent">
+      <div class="db-bento-icon">🧩</div>
+      <div class="db-bento-title">MCP 生态</div>
+      <div class="db-bento-desc">接入云效等外部工具，200+ 能力即插即用</div>
+    </div>
+    <div class="db-bento-card">
+      <div class="db-bento-icon">⏰</div>
+      <div class="db-bento-title">定时任务</div>
+      <div class="db-bento-desc">到点提醒，或自动发起对话，替你盯着时间</div>
+    </div>
+    <div class="db-bento-card">
+      <div class="db-bento-icon">🧠</div>
+      <div class="db-bento-title">记忆与人格</div>
+      <div class="db-bento-desc">记住偏好与事实，相处越久越懂你</div>
+    </div>
+    <div class="db-bento-card">
+      <div class="db-bento-icon">🛡️</div>
+      <div class="db-bento-title">隐私安全</div>
+      <div class="db-bento-desc">本地存储、授权目录、危险操作确认、密钥加密</div>
+    </div>
   </div>
 </div>
 
-<div class="mt-6 text-base font-semibold">🎭 表演与表现</div>
-<div class="mt-1 text-sm opacity-75">26 个内置动作 + 自定义动作 · 演出导演编排 · 说话口型与气泡同步</div>
-
 ---
-layout: two-cols
+layout: default
 ---
 
-# 数据驱动的 Live2D 式角色
-
-- **分层网格**：ArtMesh 经 Phaser `Mesh2D` 渲染
-- **参数驱动**：呼吸、眨眼、口型、头部转动
-- **关键形与物理**：变形器求值 + 头发摆动
-- **演出闭环**：底座 → 阶段信号 → 表演层
-- **平滑回退**：模型异常自动回退占位角色
-
-::right::
-
-<div class="flex flex-col justify-center h-full pl-4 text-center text-sm">
-  <div class="px-4 py-2 rounded-lg bg-white/10">用户输入 / 事件</div>
-  <div class="opacity-40 text-xs my-1">↓</div>
-  <div class="px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-400/30">Agent 底座</div>
-  <div class="opacity-40 text-xs my-1">↓ 阶段信号</div>
-  <div class="px-4 py-2 rounded-lg bg-white/10">演出导演</div>
-  <div class="opacity-40 text-xs my-1">↓ 候选池 × 心情 × 关系</div>
-  <div class="px-4 py-2 rounded-lg bg-white/10">Phaser 表演层</div>
-  <div class="opacity-40 text-xs my-1">↓</div>
-  <div class="px-4 py-2 rounded-lg bg-purple-500/20 border border-purple-400/30">角色模型 + 气泡 + 语音</div>
-  <div class="mt-4 text-xs opacity-60">随机性只作用于表演层，不影响底座决策</div>
+<div class="db-slide">
+  <div>
+    <div class="db-kicker">03 · 角色表现</div>
+    <h1 class="db-h1">会呼吸的角色，<span class="db-gradient-text">由数据驱动</span></h1>
+  </div>
+  <div class="db-stage-grid">
+    <div class="db-feature-list">
+      <div class="db-feature">
+        <div class="db-feature-icon">🧩</div>
+        <div>
+          <div class="db-feature-title">分层网格</div>
+          <div class="db-feature-desc">角色拆成多层 ArtMesh，经 Phaser Mesh2D 渲染</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">🎛️</div>
+        <div>
+          <div class="db-feature-title">参数驱动</div>
+          <div class="db-feature-desc">呼吸、眨眼、口型、转头自然联动</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">🪄</div>
+        <div>
+          <div class="db-feature-title">关键形与物理</div>
+          <div class="db-feature-desc">变形器求值，头发与配饰自然摆动</div>
+        </div>
+      </div>
+      <div class="db-feature">
+        <div class="db-feature-icon">🎬</div>
+        <div>
+          <div class="db-feature-title">演出导演</div>
+          <div class="db-feature-desc">候选池 × 心情 × 关系，随机不干扰任务</div>
+        </div>
+      </div>
+      <div class="db-badge">✓ 模型异常自动回退，无素材也能运行</div>
+    </div>
+    <div class="db-flow">
+      <div class="db-flow-node">用户输入 / 事件</div>
+      <div class="db-flow-arrow">↓</div>
+      <div class="db-flow-node is-agent">Agent 底座</div>
+      <div class="db-flow-arrow">↓ 阶段信号</div>
+      <div class="db-flow-node">演出导演</div>
+      <div class="db-flow-arrow">↓ 候选池 × 心情 × 关系</div>
+      <div class="db-flow-node">Phaser 表演层</div>
+      <div class="db-flow-arrow">↓</div>
+      <div class="db-flow-node is-out">角色模型 + 气泡 + 语音</div>
+    </div>
+  </div>
 </div>
 
 ---
-layout: two-cols
+layout: default
 ---
 
-# 配套编辑器与工程架构
-
-### 素材与演出编辑器
-
-可视化编辑素材、演出与角色，导出配置即可生效。
-
-<img src="/screenshots/editor-performance.png" class="rounded-lg shadow-xl w-full mt-4" alt="编辑器界面" />
-
-::right::
-
-### 工程架构
-
-```text
-deskbuddy-monorepo/
-├─ apps/desktop      桌面端（Electron + React + Phaser）
-├─ apps/editor       素材与演出编辑器（Next.js）
-├─ packages/         core / agent-host / llm / memory / mcp
-│                    speech / storage / phaser / react / types
-├─ plugins/          文件、文档、笔记、待办、记忆、联网、定时任务…
-└─ demos/slidev      本演示文档
-```
-
-<div class="mt-5 text-sm opacity-80 leading-relaxed">
-<strong>技术栈</strong>：pnpm workspace + Turborepo · TypeScript strict · Vitest 1887+ 项测试
-</div>
-
-<div class="mt-3 text-sm opacity-60">
-本地运行：<code>pnpm dev</code> · 演示：<code>pnpm dev:slides</code>
+<div class="db-slide">
+  <div>
+    <div class="db-kicker">04 · 产品全景</div>
+    <h1 class="db-h1">一个伙伴，<span class="db-gradient-text">三种角色</span></h1>
+  </div>
+  <div class="db-role-grid">
+    <div class="db-role-card">
+      <div class="db-role-title">🐾 桌面伙伴</div>
+      <div class="db-role-desc">陪伴、聊天、语音、心情与关系</div>
+      <div class="db-role-visual">
+        <img src="/screenshots/pet.png" class="db-role-pet" alt="宠物窗" />
+      </div>
+    </div>
+    <div class="db-role-card">
+      <div class="db-role-title">🤖 本地助手</div>
+      <div class="db-role-desc">把小事交给它，专注你正在做的事</div>
+      <div class="db-role-visual">
+        <div class="db-chip-grid">
+          <div class="db-chip">📁 文件搜索</div>
+          <div class="db-chip">📄 文档摘要</div>
+          <div class="db-chip">🌐 联网搜索</div>
+          <div class="db-chip">⏰ 定时任务</div>
+          <div class="db-chip">📝 笔记待办</div>
+          <div class="db-chip">🧩 MCP 云效</div>
+        </div>
+      </div>
+    </div>
+    <div class="db-role-card">
+      <div class="db-soon">进行中</div>
+      <div class="db-role-title">🎨 创作工具</div>
+      <div class="db-role-desc">可视化编辑素材、演出与角色，导出即用</div>
+      <div class="db-role-visual">
+        <img src="/screenshots/editor-performance.png" class="db-role-editor" alt="编辑器界面" />
+      </div>
+    </div>
+  </div>
+  <div class="db-footer">
+    <div><span class="db-gradient-text db-footer-brand">Sylvie DeskBuddy</span> · 住在桌面的 AI 萌宠</div>
+    <div>本地体验：<code>pnpm dev</code> · 演示：<code>pnpm dev:slides</code></div>
+  </div>
 </div>
