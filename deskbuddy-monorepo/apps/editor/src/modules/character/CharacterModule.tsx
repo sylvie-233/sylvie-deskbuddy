@@ -1,0 +1,731 @@
+'use client';
+
+import { useEffect, useMemo } from 'react';
+import {
+  estimateDataUrlBytes,
+  formatImageBytesLabel,
+  getModelActionNames,
+  summarizeCharacterModel,
+  validateCharacterModelProject,
+} from '../../lib';
+import { useCharacterUiStore } from '../../store/characterUiStore';
+import { CHARACTER_SECTIONS } from '../../store/characterUiStore';
+import type { CharacterSection } from '../../store/characterUiStore';
+import { useEditorStore } from '../../store/editorStore';
+import ModelSettingsCard from './panels/ModelSettingsCard';
+import ParameterSliders from './panels/ParameterSliders';
+import ModelStage from './stage/ModelStage';
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function formatDuration(durationMs: number): string {
+  return `${(durationMs / 1000).toFixed(2)}s`;
+}
+
+/** 左侧分区面板：图层 / 变形器 / 参数 / 动作 / 表情 / 物理 / 导出概览 */
+function SectionSidebar({ section }: { section: CharacterSection }) {
+  const project = useEditorStore((state) => state.project);
+  const updateProject = useEditorStore((state) => state.updateProject);
+  const selection = useEditorStore((state) => state.selection);
+  const select = useEditorStore((state) => state.select);
+  const model = project.characterModel;
+  const document = model.document;
+  const uiActiveMotionId = useCharacterUiStore((state) => state.activeMotionId);
+  const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
+  const setActiveMotionId = useCharacterUiStore((state) => state.setActiveMotionId);
+  const setPreviewExpressionId = useCharacterUiStore((state) => state.setPreviewExpressionId);
+  const setPreviewMode = useCharacterUiStore((state) => state.setPreviewMode);
+  const setMotionPlaying = useCharacterUiStore((state) => state.setMotionPlaying);
+  const setSection = useCharacterUiStore((state) => state.setSection);
+
+  if (section === 'model') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">图层 ({model.images.length})</h3>
+          </div>
+          {model.images.length === 0 ? (
+            <p className="char-muted">尚未导入图层。下一阶段（E-04）支持多图导入、重命名、显示/隐藏与层级调整。</p>
+          ) : (
+            <ul className="char-list">
+              {model.images.map((image) => {
+                const meta = model.meta.layers[image.name] ?? {};
+                return (
+                  <li key={image.name} className={meta.hidden ? 'char-list__item is-dim' : 'char-list__item'}>
+                    <button
+                      type="button"
+                      className="char-icon-btn"
+                      title={meta.hidden ? '显示图层' : '隐藏图层'}
+                      onClick={() =>
+                        updateProject(
+                          (current) => {
+                            const layers = current.characterModel.meta.layers;
+                            return {
+                              ...current,
+                              characterModel: {
+                                ...current.characterModel,
+                                meta: {
+                                  layers: {
+                                    ...layers,
+                                    [image.name]: { ...layers[image.name], hidden: !meta.hidden },
+                                  },
+                                },
+                              },
+                            };
+                          },
+                          { history: true },
+                        )
+                      }
+                    >
+                      {meta.hidden ? '○' : '●'}
+                    </button>
+                    {image.dataUrl ? (
+                      <img className="char-thumb" src={image.dataUrl} alt="" />
+                    ) : (
+                      <span className="char-thumb char-thumb--empty" />
+                    )}
+                    <div className="char-list__body">
+                      <span className="char-list__name" title={image.name}>
+                        {image.name}
+                      </span>
+                      <span className="char-list__meta">
+                        {image.width}×{image.height} · {formatImageBytesLabel(estimateDataUrlBytes(image.dataUrl))}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">ArtMesh ({document.artMeshes.length})</h3>
+          </div>
+          {document.artMeshes.length === 0 ? (
+            <p className="char-muted">尚未创建网格。后续阶段可自动生成规则 ArtMesh 并编辑顶点。</p>
+          ) : (
+            <ul className="char-list">
+              {document.artMeshes.map((mesh) => (
+                <li
+                  key={mesh.id}
+                  className={
+                    selection.kind === 'mesh' && selection.id === mesh.id
+                      ? 'char-list__item is-active'
+                      : 'char-list__item'
+                  }
+                >
+                  <button
+                    type="button"
+                    className="char-list__row-btn"
+                    onClick={() => select({ kind: 'mesh', id: mesh.id })}
+                  >
+                    <span className="char-list__name">{mesh.name || mesh.id}</span>
+                    <span className="char-list__meta">
+                      {mesh.vertices.length / 2} 顶点 · {mesh.indices.length / 3} 三角形 · {mesh.image}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (section === 'deformer') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">变形器 ({document.deformers.length})</h3>
+          </div>
+          {document.deformers.length === 0 ? (
+            <p className="char-muted">尚无变形器。后续阶段支持在舞台上框选创建 Warp、点击创建 Rotation 与父子层级管理。</p>
+          ) : (
+            <ul className="char-list">
+              {document.deformers.map((deformer) => {
+                const active = selection.kind === 'deformer' && selection.id === deformer.id;
+                return (
+                  <li key={deformer.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
+                    <button
+                      type="button"
+                      className="char-list__row-btn"
+                      onClick={() => select({ kind: 'deformer', id: deformer.id })}
+                    >
+                      <span className="char-list__name">
+                        {deformer.name || deformer.id}
+                        <span className="char-tag">{deformer.type === 'warp' ? 'Warp' : 'Rotation'}</span>
+                      </span>
+                      <span className="char-list__meta">
+                        {deformer.type === 'warp'
+                          ? `${deformer.cols}×${deformer.rows} · ${deformer.keyforms?.length ?? 0} 关键形`
+                          : `枢轴 (${deformer.pivot.x}, ${deformer.pivot.y}) · ${deformer.keyforms?.length ?? 0} 关键形`}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (section === 'parameter') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">参数 ({document.parameters.length})</h3>
+          </div>
+          {document.parameters.length === 0 ? (
+            <p className="char-muted">尚无参数。后续阶段支持从标准参数库添加或创建自定义参数。</p>
+          ) : (
+            <ul className="char-list">
+              {document.parameters.map((def) => {
+                const active = selection.kind === 'parameter' && selection.id === def.id;
+                return (
+                  <li key={def.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
+                    <button
+                      type="button"
+                      className="char-list__row-btn"
+                      onClick={() => select({ kind: 'parameter', id: def.id })}
+                    >
+                      <span className="char-list__name">
+                        {def.label || def.id}
+                        <span className="char-tag">{def.id}</span>
+                      </span>
+                      <span className="char-list__meta">
+                        默认 {def.default} · [{def.min}, {def.max}]
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (section === 'motion') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">动作 ({document.motions.length})</h3>
+          </div>
+          {document.motions.length === 0 ? (
+            <p className="char-muted">尚无动作。后续阶段支持新建动作、编辑轨道关键帧与时间轴预览。</p>
+          ) : (
+            <ul className="char-list">
+              {document.motions.map((motion) => {
+                const active = uiActiveMotionId === motion.id;
+                const isIdle = document.defaults?.idleMotionId === motion.id;
+                return (
+                  <li key={motion.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
+                    <button
+                      type="button"
+                      className="char-list__row-btn"
+                      onClick={() => {
+                        select({ kind: 'motion', id: motion.id });
+                        setActiveMotionId(motion.id);
+                      }}
+                    >
+                      <span className="char-list__name">
+                        {motion.name || motion.id}
+                        <span className="char-tag">{motion.action}</span>
+                        {isIdle ? <span className="char-tag char-tag--ok">待机</span> : null}
+                      </span>
+                      <span className="char-list__meta">
+                        {formatDuration(motion.durationMs)} · {motion.tracks.length} 轨道 ·{' '}
+                        {motion.events?.length ?? 0} 事件
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (section === 'expression') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">表情 ({document.expressions.length})</h3>
+          </div>
+          {document.expressions.length === 0 ? (
+            <p className="char-muted">尚无表情。后续阶段支持创建表情预设（override / add 参数混合）与情绪映射。</p>
+          ) : (
+            <ul className="char-list">
+              {document.expressions.map((expression) => {
+                const active = previewExpressionId === expression.id;
+                return (
+                  <li key={expression.id} className={active ? 'char-list__item is-active' : 'char-list__item'}>
+                    <button
+                      type="button"
+                      className="char-list__row-btn"
+                      onClick={() => select({ kind: 'expression', id: expression.id })}
+                    >
+                      <span className="char-list__name">
+                        {expression.name || expression.id}
+                        <span className="char-tag">{expression.mode ?? 'override'}</span>
+                        {expression.emotion ? (
+                          <span className="char-tag char-tag--ok">{expression.emotion}</span>
+                        ) : null}
+                      </span>
+                      <span className="char-list__meta">
+                        {Object.keys(expression.parameters).length} 个参数 · 淡入 {expression.fadeInMs ?? 150}ms
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-ghost"
+                      onClick={() => {
+                        setPreviewExpressionId(active ? null : expression.id);
+                        setMotionPlaying(false);
+                        setPreviewMode(active ? 'manual' : 'idle');
+                      }}
+                    >
+                      {active ? '取消预览' : '预览'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (section === 'physics') {
+    return (
+      <div className="char-sidebar">
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">物理 ({document.physics.length})</h3>
+          </div>
+          {document.physics.length === 0 ? (
+            <p className="char-muted">尚无物理配置。后续阶段支持添加弹簧-阻尼物理项并绑定参数输出。</p>
+          ) : (
+            <ul className="char-list">
+              {document.physics.map((entry) => (
+                <li key={entry.id} className="char-list__item">
+                  <button
+                    type="button"
+                    className="char-list__row-btn"
+                    onClick={() => select({ kind: 'physics', id: entry.id })}
+                  >
+                    <span className="char-list__name">
+                      {entry.name || entry.id}
+                      <span className="char-tag">输出 {entry.output}</span>
+                    </span>
+                    <span className="char-list__meta">
+                      输入：{entry.inputs.map((input) => input.parameter).join('、') || '无'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // export overview
+  const stats = summarizeCharacterModel(model);
+  const issues = validateCharacterModelProject(model);
+  const actionNames = getModelActionNames(document);
+  return (
+    <div className="char-sidebar">
+      <div className="char-card">
+        <div className="char-card__head">
+          <h3 className="char-card__title">模型概览</h3>
+        </div>
+        <dl className="char-stats">
+          <div>
+            <dt>图层 / 图片</dt>
+            <dd>
+              {model.images.length} / {stats.images}
+            </dd>
+          </div>
+          <div>
+            <dt>ArtMesh</dt>
+            <dd>{stats.artMeshes}</dd>
+          </div>
+          <div>
+            <dt>顶点 / 三角形</dt>
+            <dd>
+              {stats.vertices} / {stats.triangles}
+            </dd>
+          </div>
+          <div>
+            <dt>变形器</dt>
+            <dd>{stats.deformers}</dd>
+          </div>
+          <div>
+            <dt>参数</dt>
+            <dd>{document.parameters.length}</dd>
+          </div>
+          <div>
+            <dt>动作 / 表情 / 物理</dt>
+            <dd>
+              {document.motions.length} / {document.expressions.length} / {document.physics.length}
+            </dd>
+          </div>
+          <div>
+            <dt>动作库</dt>
+            <dd>{actionNames.join('、') || '无'}</dd>
+          </div>
+        </dl>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => setSection('export')}
+        >
+          查看校验详情
+        </button>
+      </div>
+      <div className="char-card">
+        <div className="char-card__head">
+          <h3 className="char-card__title">校验问题 ({issues.length})</h3>
+        </div>
+        {issues.length === 0 ? (
+          <p className="char-muted">当前模型契约校验通过。</p>
+        ) : (
+          <ul className="char-issue-list">
+            {issues.slice(0, 6).map((issue, index) => (
+              <li
+                key={`${issue.code}-${issue.path}-${index}`}
+                className={issue.severity === 'error' ? 'char-issue is-error' : 'char-issue is-warn'}
+              >
+                <span className="char-issue__path">{issue.path}</span>
+                <span>{issue.message}</span>
+              </li>
+            ))}
+            {issues.length > 6 ? (
+              <li className="char-muted">…另有 {issues.length - 6} 条，完整列表将在导出分区显示</li>
+            ) : null}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 角色模型模块：导航分区 + 左侧列表 + 中央舞台 + 右侧属性/参数滑杆。
+ * E-01~E-03 提供工程模型、共享预览运行时、撤销重做与舞台预览基础框架。
+ */
+export default function CharacterModule() {
+  const project = useEditorStore((state) => state.project);
+  const selection = useEditorStore((state) => state.selection);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
+  const pastCount = useEditorStore((state) => state.history.past.length);
+  const futureCount = useEditorStore((state) => state.history.future.length);
+
+  const section = useCharacterUiStore((state) => state.section);
+  const setSection = useCharacterUiStore((state) => state.setSection);
+  const showWireframe = useCharacterUiStore((state) => state.showWireframe);
+  const setShowWireframe = useCharacterUiStore((state) => state.setShowWireframe);
+  const showDeformerGrid = useCharacterUiStore((state) => state.showDeformerGrid);
+  const setShowDeformerGrid = useCharacterUiStore((state) => state.setShowDeformerGrid);
+  const previewMode = useCharacterUiStore((state) => state.previewMode);
+  const setPreviewMode = useCharacterUiStore((state) => state.setPreviewMode);
+  const activeMotionId = useCharacterUiStore((state) => state.activeMotionId);
+  const motionTimeMs = useCharacterUiStore((state) => state.motionTimeMs);
+  const motionPlaying = useCharacterUiStore((state) => state.motionPlaying);
+  const setMotionPlaying = useCharacterUiStore((state) => state.setMotionPlaying);
+  const setMotionTimeMs = useCharacterUiStore((state) => state.setMotionTimeMs);
+  const loopPreview = useCharacterUiStore((state) => state.loopPreview);
+  const setLoopPreview = useCharacterUiStore((state) => state.setLoopPreview);
+  const simulateSpeaking = useCharacterUiStore((state) => state.simulateSpeaking);
+  const setSimulateSpeaking = useCharacterUiStore((state) => state.setSimulateSpeaking);
+  const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
+  const setPreviewExpressionId = useCharacterUiStore((state) => state.setPreviewExpressionId);
+  const statusMessage = useCharacterUiStore((state) => state.statusMessage);
+  const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
+  const setTool = useCharacterUiStore((state) => state.setTool);
+  const setSelectedVertices = useCharacterUiStore((state) => state.setSelectedVertices);
+  const activeKeyform = useCharacterUiStore((state) => state.activeKeyform);
+  const setActiveKeyform = useCharacterUiStore((state) => state.setActiveKeyform);
+
+  const document = project.characterModel.document;
+  const model = project.characterModel;
+  const current = CHARACTER_SECTIONS.find((item) => item.id === section);
+  const stats = useMemo(() => summarizeCharacterModel(model), [model]);
+  const activeMotion = activeMotionId
+    ? document.motions.find((motion) => motion.id === activeMotionId)
+    : undefined;
+
+  // 全局快捷键：撤销/重做/Esc 取消工具
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) return;
+      const modifier = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (modifier && key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (modifier && key === 'y') {
+        event.preventDefault();
+        redo();
+        return;
+      }
+      if (event.key === 'Escape') {
+        setTool('select');
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [undo, redo, setTool]);
+
+  // 状态消息自动消失
+  useEffect(() => {
+    if (!statusMessage) return;
+    const timer = window.setTimeout(() => setStatusMessage(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage, setStatusMessage]);
+
+  // 选择切换时清理顶点选择与不匹配的关键形编辑目标
+  useEffect(() => {
+    if (selection.kind !== 'mesh') setSelectedVertices([]);
+    const currentKeyform = useCharacterUiStore.getState().activeKeyform;
+    if (!currentKeyform) return;
+    const matches =
+      (currentKeyform.targetKind === 'mesh' && selection.kind === 'mesh') ||
+      (currentKeyform.targetKind === 'deformer' && selection.kind === 'deformer');
+    if (!matches || selection.id !== currentKeyform.targetId) setActiveKeyform(null);
+  }, [selection.kind, selection.id, setSelectedVertices, setActiveKeyform]);
+
+  // 动作被删除/切换后清理
+  useEffect(() => {
+    if (activeMotionId && !document.motions.some((motion) => motion.id === activeMotionId)) {
+      useCharacterUiStore.getState().setActiveMotionId(null);
+    }
+  }, [document.motions, activeMotionId]);
+
+  const togglePlayMotion = () => {
+    if (!activeMotionId) return;
+    if (motionPlaying) {
+      setMotionPlaying(false);
+      return;
+    }
+    if (activeMotion && motionTimeMs >= activeMotion.durationMs - 1) setMotionTimeMs(0);
+    setPreviewMode('motion');
+    setMotionPlaying(true);
+  };
+
+  const stopMotion = () => {
+    setMotionPlaying(false);
+    setMotionTimeMs(0);
+    setPreviewMode('idle');
+  };
+
+  const selectManualMode = () => {
+    setMotionPlaying(false);
+    setPreviewMode('manual');
+  };
+
+  const selectIdleMode = () => {
+    setMotionPlaying(false);
+    setPreviewMode('idle');
+  };
+
+  return (
+    <div className="char-module" role="region" aria-label="角色模型">
+      <header className="module-header char-module__header">
+        <div className="module-heading">
+          <h2 className="module-title">角色模型</h2>
+          <p className="module-subtitle">
+            {current?.hint ?? ''} · 图层 {model.images.length} · 网格 {stats.artMeshes} · 变形器{' '}
+            {stats.deformers} · 参数 {document.parameters.length} · 动作 {document.motions.length}
+          </p>
+        </div>
+        <div className="char-module__actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={undo}
+            disabled={pastCount === 0}
+            title="撤销 (Ctrl+Z)"
+          >
+            撤销
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={redo}
+            disabled={futureCount === 0}
+            title="重做 (Ctrl+Y / Ctrl+Shift+Z)"
+          >
+            重做
+          </button>
+        </div>
+        <div className="module-tabs" role="tablist" aria-label="角色模型分区">
+          {CHARACTER_SECTIONS.map((item) => {
+            const active = item.id === section;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={active ? 'module-tab module-tab-active' : 'module-tab'}
+                onClick={() => setSection(item.id)}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      <div className="char-module__layout">
+        <aside className="char-panel char-panel--left" aria-label="角色结构">
+          <SectionSidebar section={section} />
+        </aside>
+
+        <section className="char-stage-wrap" aria-label="角色舞台">
+          <div className="char-stage-bar">
+            <div className="char-stage-bar__group">
+              <span className="char-stage-bar__label">预览</span>
+              <div className="char-segmented" role="group" aria-label="预览模式">
+                <button
+                  type="button"
+                  className={previewMode === 'manual' ? 'is-active' : ''}
+                  onClick={selectManualMode}
+                >
+                  手动
+                </button>
+                <button
+                  type="button"
+                  className={previewMode === 'idle' ? 'is-active' : ''}
+                  onClick={selectIdleMode}
+                >
+                  待机
+                </button>
+                <button
+                  type="button"
+                  className={previewMode === 'motion' && activeMotionId ? 'is-active' : ''}
+                  onClick={() => {
+                    if (!activeMotionId) return;
+                    setMotionPlaying(false);
+                    setPreviewMode('motion');
+                  }}
+                  disabled={!activeMotionId}
+                  title={activeMotionId ? '查看当前动作时间点' : '请先在左侧选择一个动作'}
+                >
+                  动作
+                </button>
+              </div>
+            </div>
+
+            {activeMotion ? (
+              <div className="char-stage-bar__group char-motion-transport">
+                <button type="button" className="btn btn-sm btn-primary" onClick={togglePlayMotion}>
+                  {motionPlaying ? '暂停' : '播放'}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={stopMotion}>
+                  停止
+                </button>
+                <label className="char-check">
+                  <input
+                    type="checkbox"
+                    checked={loopPreview}
+                    onChange={(event) => setLoopPreview(event.target.checked)}
+                  />
+                  循环
+                </label>
+                <span className="char-motion-time">
+                  {(motionTimeMs / 1000).toFixed(2)}s / {(activeMotion.durationMs / 1000).toFixed(2)}s
+                </span>
+              </div>
+            ) : null}
+
+            <div className="char-stage-bar__group">
+              <label className="char-check">
+                <input
+                  type="checkbox"
+                  checked={showWireframe}
+                  onChange={(event) => setShowWireframe(event.target.checked)}
+                />
+                线框
+              </label>
+              <label className="char-check">
+                <input
+                  type="checkbox"
+                  checked={showDeformerGrid}
+                  onChange={(event) => setShowDeformerGrid(event.target.checked)}
+                />
+                变形器网格
+              </label>
+              <label className="char-check">
+                <input
+                  type="checkbox"
+                  checked={simulateSpeaking}
+                  onChange={(event) => setSimulateSpeaking(event.target.checked)}
+                />
+                模拟口型
+              </label>
+            </div>
+
+            <div className="char-stage-bar__group">
+              <label className="char-inline-field">
+                <span>表情</span>
+                <select
+                  className="select"
+                  value={previewExpressionId ?? ''}
+                  onChange={(event) => setPreviewExpressionId(event.target.value || null)}
+                >
+                  <option value="">无</option>
+                  {document.expressions.map((expression) => (
+                    <option key={expression.id} value={expression.id}>
+                      {expression.name || expression.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {statusMessage ? (
+              <span className="char-status" role="status">
+                {statusMessage}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="char-stage-host">
+            <ModelStage />
+          </div>
+        </section>
+
+        <aside className="char-panel char-panel--right" aria-label="角色属性">
+          {section === 'model' && !activeKeyform ? <ModelSettingsCard /> : null}
+          <ParameterSliders />
+        </aside>
+      </div>
+    </div>
+  );
+}
+

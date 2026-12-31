@@ -2,7 +2,17 @@ import type { EditorProject } from '../lib';
 
 /** 工程是否已有任何可编辑内容（用于新建工程前的丢失确认） */
 export function projectHasContent(project: EditorProject): boolean {
+  const character = project.characterModel;
+  const hasCharacterContent =
+    character.images.length > 0 ||
+    character.document.artMeshes.length > 0 ||
+    character.document.deformers.length > 0 ||
+    character.document.parameters.length > 0 ||
+    character.document.motions.length > 0 ||
+    character.document.expressions.length > 0 ||
+    character.document.physics.length > 0;
   return (
+    hasCharacterContent ||
     project.sources.length > 0 ||
     project.frames.length > 0 ||
     project.animations.length > 0 ||

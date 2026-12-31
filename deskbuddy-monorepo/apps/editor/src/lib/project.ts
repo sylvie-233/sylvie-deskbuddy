@@ -19,6 +19,10 @@ import {
 } from './constants';
 import { createDefaultDeformConfig, type DeformReservedConfig } from './deform';
 import { trimBounds, type PixelDataLike, type Rect } from './imageOps';
+import {
+  createEmptyCharacterModelProject,
+  type CharacterModelProject,
+} from './character/projectModel';
 
 export type { DeformReservedConfig } from './deform';
 
@@ -69,6 +73,8 @@ export interface EditorProject {
   tuningOverride: PerformanceTuningOverride;
   assetMapping: AssetMappingConfig;
   deform: DeformReservedConfig;
+  /** Live2D 式角色模型工程（文档 + 内嵌图片）；旧工程缺省为空模型 */
+  characterModel: CharacterModelProject;
 }
 
 export type MappingKind = 'actions' | 'emotions' | 'effects';
@@ -166,6 +172,7 @@ export function createEmptyProject(name = '未命名工程', now = 0): EditorPro
       fallbackChain: [...DEFAULT_ASSET_FALLBACK_CHAIN],
     },
     deform: createDefaultDeformConfig(),
+    characterModel: createEmptyCharacterModelProject(),
   };
 }
 

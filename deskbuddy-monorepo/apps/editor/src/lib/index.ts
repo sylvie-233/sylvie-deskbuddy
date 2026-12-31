@@ -122,6 +122,71 @@ export type {
   TemplateGroupTree,
 } from './project';
 
+export {
+  buildControlGridSegments,
+  buildPointPositions,
+  buildRectSegments,
+  buildTexturedVertices,
+  buildWireframeSegments,
+  modelToClip,
+} from './character/meshGeometry';
+
+export {
+  CHARACTER_VIEW_ZOOM_MAX,
+  CHARACTER_VIEW_ZOOM_MIN,
+  CharacterPreviewPlayer,
+  DEFAULT_CHARACTER_VIEW,
+  captureDeformerPoses,
+  capturePoseVertices,
+  clampCharacterViewZoom,
+  computeCharacterViewTransform,
+  createPreviewPlayer,
+  evaluateDocumentPose,
+  evaluatePreviewPose,
+  modelToScreen,
+  resolvePreviewParameters,
+  sampleMotionParametersAt,
+  screenToModel,
+} from './character/previewRuntime';
+export type {
+  CharacterViewState,
+  CharacterViewTransform,
+  PreviewPlayerUpdate,
+} from './character/previewRuntime';
+
+export {
+  cloneCharacterCanvas,
+  cloneCharacterModelDocument,
+  cloneCharacterModelProject,
+  createDefaultCanvas,
+  createEmptyCharacterDocument,
+  createEmptyCharacterModelProject,
+  estimateDataUrlBytes,
+  findProjectImage,
+  formatImageBytesLabel,
+  getImageMap,
+  getMissingStandardParameterIds,
+  getModelActionNames,
+  getStandardParameterDefs,
+  imageExtensionFromDataUrl,
+  imageFileForDataUrl,
+  isModelAction,
+  normalizeCharacterModelProject,
+  parseCharacterModelProject,
+  sanitizeImageName,
+  summarizeCharacterModel,
+  uniqueImageName,
+  validateCharacterModelProject,
+} from './character/projectModel';
+export type {
+  CharacterLayerMeta,
+  CharacterModelProject,
+  CharacterModelProjectStats,
+  CharacterModelValidationIssue,
+  CharacterProjectImage,
+  ParseCharacterModelProjectResult,
+} from './character/projectModel';
+
 export { buildAtlasDocument, packFrames } from './atlas';
 export type {
   BuildAtlasResult,

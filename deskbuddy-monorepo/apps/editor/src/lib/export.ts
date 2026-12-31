@@ -17,6 +17,7 @@ import {
 } from './constants';
 import { createDefaultDeformConfig, type DeformReservedConfig } from './deform';
 import type { AnimationAsset, EditorProject, FrameAsset, SpriteSource } from './project';
+import { normalizeCharacterModelProject } from './character/projectModel';
 import {
   hasErrors,
   validateAtlasDocument,
@@ -424,6 +425,7 @@ export function parseProject(text: string): ParseProjectResult {
     tuningOverride,
     assetMapping: assetMapping.value,
     deform: parseDeform(parsed.deform),
+    characterModel: normalizeCharacterModelProject(parsed.characterModel),
   };
   return { ok: true, project };
 }

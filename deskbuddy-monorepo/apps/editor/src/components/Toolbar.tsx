@@ -11,6 +11,7 @@ import { importImageFile } from '../modules/sprite/importImages';
 import { downloadTextFile } from './download';
 
 const TABS: readonly { id: ActiveTab; label: string }[] = [
+  { id: 'character', label: '角色模型' },
   { id: 'sprite', label: '精灵表' },
   { id: 'performance', label: '演出编排' },
   { id: 'mapping', label: '素材映射' },

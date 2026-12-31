@@ -1,0 +1,1008 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type {
+  CharacterModelDocument,
+  CharacterMotion,
+  CharacterWarpBounds,
+} from '@deskbuddy/types';
+import {
+  SpeakingMouthState,
+  applyExpressionParameters,
+  clamp,
+  compileCharacterModel,
+  createPoseBuffers,
+  type CharacterPoseResult,
+  type CompiledCharacterModel,
+  type PoseBuffers,
+} from '@deskbuddy/core';
+import {
+  type CharacterPreviewPlayer,
+  clampCharacterViewZoom,
+  computeCharacterViewTransform,
+  createPreviewPlayer,
+  evaluatePreviewPose,
+  modelToScreen,
+  resolvePreviewParameters,
+  sampleMotionParametersAt,
+  screenToModel,
+  type CharacterViewTransform,
+} from '../../../lib';
+import { useCharacterUiStore } from '../../../store/characterUiStore';
+import { useEditorStore } from '../../../store/editorStore';
+import { decodeImage } from '../../sprite/importImages';
+import { MeshPreviewRenderer } from './MeshPreviewRenderer';
+
+export interface StageVertexMove {
+  index: number;
+  x: number;
+  y: number;
+}
+
+export interface ModelStageProps {
+  /** 顶点/变形器拖拽开始前调用（用于开启历史事务） */
+  onBeginEdit?: () => void;
+  /** 创建 Warp 变形器（模型坐标矩形） */
+  onCreateWarp?: (bounds: CharacterWarpBounds) => void;
+  /** 创建 Rotation 变形器（模型坐标枢轴） */
+  onCreateRotation?: (pivot: { x: number; y: number }) => void;
+  /** 拖拽 ArtMesh 顶点 */
+  onVerticesMove?: (meshId: string, moves: StageVertexMove[], phase: 'move' | 'end') => void;
+  /** 拖拽 Warp 变形器控制点 */
+  onDeformerControlMove?: (
+    deformerId: string,
+    controlIndex: number,
+    x: number,
+    y: number,
+    phase: 'move' | 'end',
+  ) => void;
+  /** 在 ArtMesh 上新增顶点（模型坐标） */
+  onAddVertex?: (meshId: string, x: number, y: number) => void;
+}
+
+interface InteractionState {
+  kind: 'pan' | 'vertices' | 'deformer' | 'rubber';
+  lastX: number;
+  lastY: number;
+  startModelX: number;
+  startModelY: number;
+  meshId?: string;
+  deformerId?: string;
+  controlIndex?: number;
+  starts?: StageVertexMove[];
+  currentMoves?: StageVertexMove[];
+  lastModelX?: number;
+  lastModelY?: number;
+  rubberRect?: CharacterWarpBounds | null;
+}
+
+interface StageFrame {
+  pose: CharacterPoseResult;
+  compiled: CompiledCharacterModel;
+  transform: CharacterViewTransform;
+}
+
+interface PlaybackHandle {
+  player: CharacterPreviewPlayer;
+  mode: 'idle' | 'motion';
+  motionId: string | null;
+}
+
+const VERTEX_HIT_RADIUS = 11;
+const DEFORMER_HIT_RADIUS = 12;
+const MIN_WARP_SIZE = 4;
+
+function sameId(a: string | null, b: string | null): boolean {
+  return a === b;
+}
+
+function pointInTriangle(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+  const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+  const d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+  const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNeg && hasPos);
+}
+
+function findMeshAtPoint(
+  compiled: CompiledCharacterModel,
+  pose: CharacterPoseResult,
+  transform: CharacterViewTransform,
+  screenX: number,
+  screenY: number,
+  hiddenMeshIds: ReadonlySet<string>,
+): string | null {
+  for (let index = compiled.meshes.length - 1; index >= 0; index -= 1) {
+    const compiledMesh = compiled.meshes[index];
+    if (!compiledMesh) continue;
+    const mesh = compiledMesh.mesh;
+    if (hiddenMeshIds.has(mesh.id)) continue;
+    const vertices = pose.meshVertices[index];
+    if (!vertices) continue;
+    const indices = mesh.indices;
+    for (let t = 0; t + 2 < indices.length; t += 3) {
+      const i0 = (indices[t] ?? 0) * 2;
+      const i1 = (indices[t + 1] ?? 0) * 2;
+      const i2 = (indices[t + 2] ?? 0) * 2;
+      const p0 = modelToScreen(transform, vertices[i0] ?? 0, vertices[i0 + 1] ?? 0);
+      const p1 = modelToScreen(transform, vertices[i1] ?? 0, vertices[i1 + 1] ?? 0);
+      const p2 = modelToScreen(transform, vertices[i2] ?? 0, vertices[i2 + 1] ?? 0);
+      if (pointInTriangle(screenX, screenY, p0.x, p0.y, p1.x, p1.y, p2.x, p2.y)) {
+        return mesh.id;
+      }
+    }
+  }
+  return null;
+}
+
+function findNearestVertex(
+  compiled: CompiledCharacterModel,
+  pose: CharacterPoseResult,
+  transform: CharacterViewTransform,
+  meshId: string,
+  screenX: number,
+  screenY: number,
+  radius = VERTEX_HIT_RADIUS,
+): number | null {
+  const index = compiled.meshes.findIndex((item) => item.mesh.id === meshId);
+  const vertices = index >= 0 ? pose.meshVertices[index] : undefined;
+  if (index < 0 || !vertices) return null;
+  let best: number | null = null;
+  let bestDistance = radius;
+  const count = Math.floor(vertices.length / 2);
+  for (let v = 0; v < count; v += 1) {
+    const point = modelToScreen(transform, vertices[v * 2] ?? 0, vertices[v * 2 + 1] ?? 0);
+    const distance = Math.hypot(point.x - screenX, point.y - screenY);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      best = v;
+    }
+  }
+  return best;
+}
+
+function findDeformerControl(
+  compiled: CompiledCharacterModel,
+  pose: CharacterPoseResult,
+  transform: CharacterViewTransform,
+  deformerId: string,
+  screenX: number,
+  screenY: number,
+  radius = DEFORMER_HIT_RADIUS,
+): number | null {
+  const index = compiled.deformers.findIndex((item) => item.deformer.id === deformerId);
+  const compiledDeformer = index >= 0 ? compiled.deformers[index] : undefined;
+  const points = index >= 0 ? pose.deformerPoses[index] : undefined;
+  if (!compiledDeformer || compiledDeformer.type !== 'warp' || !points) return null;
+  let best: number | null = null;
+  let bestDistance = radius;
+  for (let c = 0; c < compiledDeformer.controlCount; c += 1) {
+    const point = modelToScreen(transform, points[c * 2] ?? 0, points[c * 2 + 1] ?? 0);
+    const distance = Math.hypot(point.x - screenX, point.y - screenY);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      best = c;
+    }
+  }
+  return best;
+}
+
+function normalizeBounds(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): CharacterWarpBounds {
+  const x = Math.min(x0, x1);
+  const y = Math.min(y0, y1);
+  return { x, y, width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+}
+
+/** 手动预览：应用表情（满权重）与模拟口型 */
+function applyManualLayers(
+  document: CharacterModelDocument,
+  compiled: CompiledCharacterModel,
+  layer: Record<string, number>,
+  expressionId: string | null,
+  mouthOpenness: number | null,
+): Record<string, number> {
+  if (expressionId) {
+    const expression = document.expressions.find((item) => item.id === expressionId);
+    if (expression) applyExpressionParameters(layer, expression, 1, compiled.parameters);
+  }
+  if (mouthOpenness !== null) {
+    const def = compiled.parameters.get('mouthOpen');
+    if (def) layer.mouthOpen = clamp(mouthOpenness, def.min, def.max);
+  }
+  return layer;
+}
+
+/**
+ * 角色模型舞台：WebGL2 实时网格预览 + 手动参数/待机/动作播放 + 视图交互。
+ * 图形渲染复用 core 的编译与姿态求值结果（与桌面端同源）。
+ */
+export default function ModelStage({
+  onBeginEdit,
+  onCreateWarp,
+  onCreateRotation,
+  onVerticesMove,
+  onDeformerControlMove,
+  onAddVertex,
+}: ModelStageProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<MeshPreviewRenderer | null>(null);
+  const frameRef = useRef<StageFrame | null>(null);
+  const interactionRef = useRef<InteractionState | null>(null);
+  const playerRef = useRef<PlaybackHandle | null>(null);
+  const manualMouthRef = useRef(new SpeakingMouthState());
+  const lastTimeSyncRef = useRef(0);
+  const spaceHeldRef = useRef(false);
+  const pivotPreviewRef = useRef<{ x: number; y: number } | null>(null);
+  const [rendererReady, setRendererReady] = useState(0);
+  const [rendererError, setRendererError] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const uploadedNamesRef = useRef<Set<string>>(new Set());
+
+  const document = useEditorStore((state) => state.project.characterModel.document);
+  const images = useEditorStore((state) => state.project.characterModel.images);
+  const layersMeta = useEditorStore((state) => state.project.characterModel.meta.layers);
+  const selection = useEditorStore((state) => state.selection);
+
+  const view = useCharacterUiStore((state) => state.view);
+  const showWireframe = useCharacterUiStore((state) => state.showWireframe);
+  const showDeformerGrid = useCharacterUiStore((state) => state.showDeformerGrid);
+  const selectedVertices = useCharacterUiStore((state) => state.selectedVertices);
+  const parameterValues = useCharacterUiStore((state) => state.parameterValues);
+  const previewMode = useCharacterUiStore((state) => state.previewMode);
+  const activeMotionId = useCharacterUiStore((state) => state.activeMotionId);
+  const motionPlaying = useCharacterUiStore((state) => state.motionPlaying);
+  const loopPreview = useCharacterUiStore((state) => state.loopPreview);
+  const simulateSpeaking = useCharacterUiStore((state) => state.simulateSpeaking);
+  const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
+  const tool = useCharacterUiStore((state) => state.tool);
+  const resetView = useCharacterUiStore((state) => state.resetView);
+
+  const compiled = useMemo(() => compileCharacterModel(document), [document]);
+  const poseBuffersRef = useRef<PoseBuffers | null>(null);
+  const poseBuffersModelRef = useRef<CompiledCharacterModel | null>(null);
+
+  const hiddenMeshIds = useMemo(() => {
+    const hiddenImages = new Set<string>();
+    for (const [name, meta] of Object.entries(layersMeta)) {
+      if (meta?.hidden) hiddenImages.add(name);
+    }
+    const result = new Set<string>();
+    for (const mesh of document.artMeshes) {
+      if (hiddenImages.has(mesh.image)) result.add(mesh.id);
+    }
+    return result;
+  }, [document.artMeshes, layersMeta]);
+
+  const selectedMeshId = selection.kind === 'mesh' ? selection.id : null;
+  const selectedDeformerId = selection.kind === 'deformer' ? selection.id : null;
+
+  // 所有最新状态写入 ref，供 rAF 与指针事件使用
+  const stateRef = useRef({
+    document,
+    compiled,
+    view,
+    showWireframe,
+    showDeformerGrid,
+    selectedMeshId,
+    selectedDeformerId,
+    selectedVertices,
+    parameterValues,
+    previewMode,
+    activeMotionId,
+    motionPlaying,
+    loopPreview,
+    simulateSpeaking,
+    previewExpressionId,
+    tool,
+    hiddenMeshIds,
+    callbacks: {
+      onBeginEdit,
+      onCreateWarp,
+      onCreateRotation,
+      onVerticesMove,
+      onDeformerControlMove,
+      onAddVertex,
+    },
+  });
+  stateRef.current = {
+    document,
+    compiled,
+    view,
+    showWireframe,
+    showDeformerGrid,
+    selectedMeshId,
+    selectedDeformerId,
+    selectedVertices,
+    parameterValues,
+    previewMode,
+    activeMotionId,
+    motionPlaying,
+    loopPreview,
+    simulateSpeaking,
+    previewExpressionId,
+    tool,
+    hiddenMeshIds,
+    callbacks: {
+      onBeginEdit,
+      onCreateWarp,
+      onCreateRotation,
+      onVerticesMove,
+      onDeformerControlMove,
+      onAddVertex,
+    },
+  };
+
+  const speakingRef = useRef(simulateSpeaking);
+  speakingRef.current = simulateSpeaking;
+  const expressionRef = useRef(previewExpressionId);
+  expressionRef.current = previewExpressionId;
+
+  // 初始化解渲染器与尺寸监听
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const renderer = new MeshPreviewRenderer(canvas);
+    rendererRef.current = renderer;
+    setRendererError(renderer.supported ? null : renderer.error);
+    const applySize = (): void => {
+      const rect = container.getBoundingClientRect();
+      const width = Math.max(1, Math.round(rect.width));
+      const height = Math.max(1, Math.round(rect.height));
+      renderer.resize(width, height, window.devicePixelRatio || 1);
+    };
+    applySize();
+    setRendererReady((value) => value + 1);
+
+    const observer = new ResizeObserver(() => applySize());
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (rendererRef.current === renderer) rendererRef.current = null;
+      renderer.dispose();
+    };
+  }, []);
+
+  // 解码并上传图层纹理
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer || !renderer.supported || rendererReady === 0) return;
+    let cancelled = false;
+    const known = new Set(images.map((image) => image.name));
+    for (const image of images) {
+      if (renderer.hasImage(image.name)) continue;
+      decodeImage(image.dataUrl)
+        .then((element) => {
+          if (cancelled || rendererRef.current !== renderer) return;
+          renderer.setImage(image.name, element);
+        })
+        .catch(() => {
+          if (!cancelled) setImageError(`图层图片「${image.name}」解码失败`);
+        });
+    }
+    for (const uploaded of uploadedNamesRef.current) {
+      if (!known.has(uploaded)) renderer.removeImage(uploaded);
+    }
+    uploadedNamesRef.current = known;
+    setImageError(null);
+    return () => {
+      cancelled = true;
+    };
+  }, [images, rendererReady]);
+
+  // 播放器生命周期：待机 / 动作播放（手动模式与暂停拖动时不创建）
+  useEffect(() => {
+    const shouldPlay =
+      previewMode === 'idle' ||
+      (previewMode === 'motion' && activeMotionId !== null && motionPlaying);
+    if (!shouldPlay) {
+      playerRef.current = null;
+      return;
+    }
+    const player = createPreviewPlayer(document);
+    player.setSpeaking(speakingRef.current);
+    if (expressionRef.current) player.setExpression(expressionRef.current);
+    if (previewMode === 'motion' && activeMotionId) {
+      const ok = player.playMotion(activeMotionId);
+      if (!ok) {
+        useCharacterUiStore.getState().setMotionPlaying(false);
+        playerRef.current = null;
+        return;
+      }
+      playerRef.current = { player, mode: 'motion', motionId: activeMotionId };
+    } else {
+      playerRef.current = { player, mode: 'idle', motionId: null };
+    }
+    return () => {
+      if (playerRef.current?.player === player) playerRef.current = null;
+    };
+  }, [document, previewMode, activeMotionId, motionPlaying]);
+
+  // 说话口型与表情切换实时作用于当前播放器
+  useEffect(() => {
+    const handle = playerRef.current;
+    if (!handle) return;
+    handle.player.setSpeaking(simulateSpeaking);
+    handle.player.setExpression(previewExpressionId);
+  }, [simulateSpeaking, previewExpressionId, previewMode, activeMotionId, motionPlaying, rendererReady]);
+
+  // 渲染循环
+  useEffect(() => {
+    if (rendererReady === 0) return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick);
+      const renderer = rendererRef.current;
+      if (!renderer || !renderer.supported) return;
+      const state = stateRef.current;
+      const dt = Math.min(120, Math.max(0, now - last));
+      last = now;
+
+      const ensurePoseBuffers = (): PoseBuffers => {
+        if (poseBuffersModelRef.current !== state.compiled || !poseBuffersRef.current) {
+          poseBuffersModelRef.current = state.compiled;
+          poseBuffersRef.current = createPoseBuffers(state.compiled);
+        }
+        return poseBuffersRef.current;
+      };
+      let pose: CharacterPoseResult;
+      const handle = playerRef.current;
+      if (handle) {
+        const update = handle.player.update(dt);
+        pose = update.pose;
+        if (handle.mode === 'motion' && handle.motionId) {
+          const info = handle.player.activeActionInfo;
+          const ui = useCharacterUiStore.getState();
+          if (info) {
+            if (now - lastTimeSyncRef.current > 70) {
+              lastTimeSyncRef.current = now;
+              ui.setMotionTimeMs(info.elapsedMs);
+            }
+          } else {
+            const motion: CharacterMotion | undefined = state.document.motions.find(
+              (item) => item.id === handle.motionId,
+            );
+            const isIdleMotion = motion !== undefined && handle.player.idleMotionId === motion.id;
+            if (!isIdleMotion) {
+              if (state.loopPreview || motion?.loop === true) {
+                handle.player.playMotion(handle.motionId);
+                ui.setMotionTimeMs(0);
+              } else {
+                ui.setMotionPlaying(false);
+                ui.setPreviewMode('idle');
+              }
+            }
+          }
+        }
+      } else if (state.previewMode === 'motion' && state.activeMotionId) {
+        const ui = useCharacterUiStore.getState();
+        const sampled = sampleMotionParametersAt(
+          state.document,
+          state.activeMotionId,
+          ui.motionTimeMs,
+          state.parameterValues,
+        );
+        let layer = sampled ?? resolvePreviewParameters(state.document, state.parameterValues);
+        let mouth: number | null = null;
+        if (state.simulateSpeaking) {
+          mouth = manualMouthRef.current.update(dt);
+        } else if (manualMouthRef.current.isSpeaking) {
+          manualMouthRef.current.setSpeaking(false);
+        }
+        layer = applyManualLayers(
+          state.document,
+          state.compiled,
+          { ...layer },
+          state.previewExpressionId,
+          mouth,
+        );
+        pose = evaluatePreviewPose(state.compiled, layer, ensurePoseBuffers());
+      } else {
+        const layer = resolvePreviewParameters(state.document, state.parameterValues);
+        let mouth: number | null = null;
+        if (state.simulateSpeaking) {
+          mouth = manualMouthRef.current.update(dt);
+        } else if (manualMouthRef.current.isSpeaking) {
+          manualMouthRef.current.setSpeaking(false);
+        }
+        applyManualLayers(
+          state.document,
+          state.compiled,
+          layer,
+          state.previewExpressionId,
+          mouth,
+        );
+        pose = evaluatePreviewPose(state.compiled, layer, ensurePoseBuffers());
+      }
+
+      const canvas = state.document.canvas;
+      const transform = computeCharacterViewTransform(
+        canvas,
+        renderer.viewportCssWidth,
+        renderer.viewportCssHeight,
+        state.view,
+      );
+      frameRef.current = { pose, compiled: state.compiled, transform };
+
+      const interaction = interactionRef.current;
+      renderer.render({
+        compiled: state.compiled,
+        pose,
+        view: state.view,
+        showWireframe: state.showWireframe,
+        showDeformerGrid: state.showDeformerGrid,
+        selectedMeshId: state.selectedMeshId,
+        selectedDeformerId: state.selectedDeformerId,
+        selectedVertices: state.selectedVertices,
+        hiddenMeshIds: Array.from(state.hiddenMeshIds),
+        rubberRect:
+          interaction?.kind === 'rubber' && interaction.rubberRect
+            ? interaction.rubberRect
+            : null,
+        pivotPreview:
+          interaction?.kind === 'rubber' ? null : pivotPreviewRef.current,
+      });
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [rendererReady]);
+
+  // 滚轮缩放（围绕光标所在模型点）
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = event.clientX - rect.left;
+      const sy = event.clientY - rect.top;
+      const state = stateRef.current;
+      const ui = useCharacterUiStore.getState();
+      const currentView = ui.view;
+      const before = computeCharacterViewTransform(
+        state.document.canvas,
+        Math.max(1, rect.width),
+        Math.max(1, rect.height),
+        currentView,
+      );
+      const modelPoint = screenToModel(before, sx, sy);
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const factor = Math.exp(-delta * 0.0015);
+      const zoom = clampCharacterViewZoom(currentView.zoom * factor);
+      const afterBase = computeCharacterViewTransform(
+        state.document.canvas,
+        Math.max(1, rect.width),
+        Math.max(1, rect.height),
+        { zoom, panX: currentView.panX, panY: currentView.panY },
+      );
+      const afterPoint = modelToScreen(afterBase, modelPoint.x, modelPoint.y);
+      ui.setView({
+        zoom,
+        panX: currentView.panX + (sx - afterPoint.x),
+        panY: currentView.panY + (sy - afterPoint.y),
+      });
+    };
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, []);
+
+  // 空格临时平移
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && !isEditableTarget(event.target)) {
+        spaceHeldRef.current = true;
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') spaceHeldRef.current = false;
+    };
+    const handleBlur = () => {
+      spaceHeldRef.current = false;
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  // 选择删除/切换时清理交互中间态
+  useEffect(() => {
+    interactionRef.current = null;
+    pivotPreviewRef.current = null;
+  }, [selection.kind, selection.id, tool]);
+
+  const eventToCanvasPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      rect,
+      sx: event.clientX - rect.left,
+      sy: event.clientY - rect.top,
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+  };
+
+  const getCurrentTransform = (
+    width: number,
+    height: number,
+  ): CharacterViewTransform => {
+    const state = stateRef.current;
+    return computeCharacterViewTransform(state.document.canvas, width, height, state.view);
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const point = eventToCanvasPoint(event);
+    if (!point) return;
+    const state = stateRef.current;
+    const ui = useCharacterUiStore.getState();
+    const transform = getCurrentTransform(point.width, point.height);
+    const modelPoint = screenToModel(transform, point.sx, point.sy);
+    const canvas = event.currentTarget;
+
+    // 中键 / Alt+左键 / 空格+左键 平移
+    if (event.button === 1 || (event.button === 0 && (event.altKey || spaceHeldRef.current))) {
+      event.preventDefault();
+      canvas.setPointerCapture(event.pointerId);
+      interactionRef.current = {
+        kind: 'pan',
+        lastX: event.clientX,
+        lastY: event.clientY,
+        startModelX: modelPoint.x,
+        startModelY: modelPoint.y,
+      };
+      return;
+    }
+    if (event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+
+    if (state.tool === 'createWarp') {
+      interactionRef.current = {
+        kind: 'rubber',
+        lastX: event.clientX,
+        lastY: event.clientY,
+        startModelX: modelPoint.x,
+        startModelY: modelPoint.y,
+        rubberRect: { x: modelPoint.x, y: modelPoint.y, width: 0, height: 0 },
+      };
+      return;
+    }
+    if (state.tool === 'createRotation') {
+      state.callbacks.onCreateRotation?.({ x: modelPoint.x, y: modelPoint.y });
+      ui.setTool('select');
+      pivotPreviewRef.current = null;
+      return;
+    }
+    if (state.tool === 'addVertex') {
+      const frame = frameRef.current;
+      if (frame) {
+        const meshId = findMeshAtPoint(
+          frame.compiled,
+          frame.pose,
+          transform,
+          point.sx,
+          point.sy,
+          state.hiddenMeshIds,
+        );
+        if (meshId) state.callbacks.onAddVertex?.(meshId, modelPoint.x, modelPoint.y);
+      }
+      return;
+    }
+
+    const frame = frameRef.current;
+    if (!frame) return;
+
+    // 1) 已选 Warp 变形器控制点
+    if (state.selectedDeformerId) {
+      const controlIndex = findDeformerControl(
+        frame.compiled,
+        frame.pose,
+        transform,
+        state.selectedDeformerId,
+        point.sx,
+        point.sy,
+      );
+      if (controlIndex !== null) {
+        state.callbacks.onBeginEdit?.();
+        interactionRef.current = {
+          kind: 'deformer',
+          lastX: event.clientX,
+          lastY: event.clientY,
+          startModelX: modelPoint.x,
+          startModelY: modelPoint.y,
+          deformerId: state.selectedDeformerId,
+          controlIndex,
+        };
+        return;
+      }
+    }
+
+    // 2) ArtMesh 顶点 / 命中网格
+    if (state.selectedMeshId) {
+      const vertexIndex = findNearestVertex(
+        frame.compiled,
+        frame.pose,
+        transform,
+        state.selectedMeshId,
+        point.sx,
+        point.sy,
+      );
+      if (vertexIndex !== null) {
+        useCharacterUiStore.getState().toggleSelectedVertex(vertexIndex, event.shiftKey);
+        const selected = useCharacterUiStore.getState().selectedVertices;
+        const compiledIndex = frame.compiled.meshes.findIndex(
+          (item) => item.mesh.id === state.selectedMeshId,
+        );
+        const vertices = compiledIndex >= 0 ? frame.pose.meshVertices[compiledIndex] : undefined;
+        if (vertices) {
+          const starts: StageVertexMove[] = selected
+            .filter((index) => index * 2 + 1 < vertices.length)
+            .map((index) => ({
+              index,
+              x: vertices[index * 2] ?? 0,
+              y: vertices[index * 2 + 1] ?? 0,
+            }));
+          state.callbacks.onBeginEdit?.();
+          interactionRef.current = {
+            kind: 'vertices',
+            lastX: event.clientX,
+            lastY: event.clientY,
+            startModelX: modelPoint.x,
+            startModelY: modelPoint.y,
+            meshId: state.selectedMeshId,
+            starts,
+          };
+        }
+        return;
+      }
+    }
+
+    const hitMeshId = findMeshAtPoint(
+      frame.compiled,
+      frame.pose,
+      transform,
+      point.sx,
+      point.sy,
+      state.hiddenMeshIds,
+    );
+    if (hitMeshId) {
+      if (!sameId(hitMeshId, state.selectedMeshId)) {
+        useEditorStore.getState().select({ kind: 'mesh', id: hitMeshId });
+        useCharacterUiStore.getState().setSelectedVertices([]);
+        useCharacterUiStore.getState().setActiveKeyform(null);
+      }
+      const vertexIndex = findNearestVertex(
+        frame.compiled,
+        frame.pose,
+        transform,
+        hitMeshId,
+        point.sx,
+        point.sy,
+      );
+      if (vertexIndex !== null) {
+        useCharacterUiStore.getState().setSelectedVertices([vertexIndex]);
+        const compiledIndex = frame.compiled.meshes.findIndex(
+          (item) => item.mesh.id === hitMeshId,
+        );
+        const vertices = compiledIndex >= 0 ? frame.pose.meshVertices[compiledIndex] : undefined;
+        if (vertices) {
+          state.callbacks.onBeginEdit?.();
+          interactionRef.current = {
+            kind: 'vertices',
+            lastX: event.clientX,
+            lastY: event.clientY,
+            startModelX: modelPoint.x,
+            startModelY: modelPoint.y,
+            meshId: hitMeshId,
+            starts: [
+              {
+                index: vertexIndex,
+                x: vertices[vertexIndex * 2] ?? 0,
+                y: vertices[vertexIndex * 2 + 1] ?? 0,
+              },
+            ],
+          };
+        }
+      }
+      return;
+    }
+
+    useEditorStore.getState().select({ kind: null, id: null });
+    useCharacterUiStore.getState().setSelectedVertices([]);
+    useCharacterUiStore.getState().setActiveKeyform(null);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const point = eventToCanvasPoint(event);
+    if (!point) return;
+    const state = stateRef.current;
+    const interaction = interactionRef.current;
+    const transform = getCurrentTransform(point.width, point.height);
+    const modelPoint = screenToModel(transform, point.sx, point.sy);
+
+    if (!interaction) {
+      if (state.tool === 'createRotation') {
+        pivotPreviewRef.current = modelPoint;
+      }
+      return;
+    }
+
+    if (interaction.kind === 'pan') {
+      const dx = event.clientX - interaction.lastX;
+      const dy = event.clientY - interaction.lastY;
+      interaction.lastX = event.clientX;
+      interaction.lastY = event.clientY;
+      const ui = useCharacterUiStore.getState();
+      ui.setView({ panX: ui.view.panX + dx, panY: ui.view.panY + dy });
+      return;
+    }
+
+    if (interaction.kind === 'rubber') {
+      interaction.rubberRect = normalizeBounds(
+        interaction.startModelX,
+        interaction.startModelY,
+        modelPoint.x,
+        modelPoint.y,
+      );
+      return;
+    }
+
+    if (interaction.kind === 'vertices' && interaction.meshId && interaction.starts) {
+      const dx = modelPoint.x - interaction.startModelX;
+      const dy = modelPoint.y - interaction.startModelY;
+      const moves = interaction.starts.map((start) => ({
+        index: start.index,
+        x: start.x + dx,
+        y: start.y + dy,
+      }));
+      interaction.currentMoves = moves;
+      state.callbacks.onVerticesMove?.(interaction.meshId, moves, 'move');
+      return;
+    }
+
+    if (
+      interaction.kind === 'deformer' &&
+      interaction.deformerId &&
+      interaction.controlIndex !== undefined
+    ) {
+      interaction.lastModelX = modelPoint.x;
+      interaction.lastModelY = modelPoint.y;
+      state.callbacks.onDeformerControlMove?.(
+        interaction.deformerId,
+        interaction.controlIndex,
+        modelPoint.x,
+        modelPoint.y,
+        'move',
+      );
+    }
+  };
+
+  const finishInteraction = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const interaction = interactionRef.current;
+    if (!interaction) return;
+    const canvas = event.currentTarget;
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    const state = stateRef.current;
+    if (interaction.kind === 'rubber') {
+      const rect = interaction.rubberRect;
+      if (rect && rect.width >= MIN_WARP_SIZE && rect.height >= MIN_WARP_SIZE) {
+        state.callbacks.onCreateWarp?.(rect);
+      }
+      interactionRef.current = null;
+      useCharacterUiStore.getState().setTool('select');
+      return;
+    }
+    if (interaction.kind === 'vertices' && interaction.meshId) {
+      const moves = interaction.currentMoves ?? interaction.starts;
+      if (moves) state.callbacks.onVerticesMove?.(interaction.meshId, moves, 'end');
+    } else if (
+      interaction.kind === 'deformer' &&
+      interaction.deformerId &&
+      interaction.controlIndex !== undefined
+    ) {
+      state.callbacks.onDeformerControlMove?.(
+        interaction.deformerId,
+        interaction.controlIndex,
+        interaction.lastModelX ?? interaction.startModelX,
+        interaction.lastModelY ?? interaction.startModelY,
+        'end',
+      );
+    }
+    interactionRef.current = null;
+  };
+
+  const cursorClass =
+    tool === 'createWarp'
+      ? 'is-crosshair'
+      : tool === 'createRotation'
+        ? 'is-pivot'
+        : tool === 'addVertex'
+          ? 'is-add'
+          : 'is-select';
+
+  return (
+    <div
+      ref={containerRef}
+      className={`char-stage char-stage--${cursorClass}`}
+      data-testid="character-stage"
+    >
+      <canvas
+        ref={canvasRef}
+        className="char-stage__canvas"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishInteraction}
+        onPointerCancel={finishInteraction}
+        onContextMenu={(event) => event.preventDefault()}
+      />
+      {rendererError ? (
+        <div className="char-stage__overlay char-stage__overlay--error" role="alert">
+          {rendererError}
+        </div>
+      ) : null}
+      {imageError ? (
+        <div className="char-stage__toast char-stage__toast--error" role="alert">
+          {imageError}
+        </div>
+      ) : null}
+      {document.artMeshes.length === 0 && !rendererError ? (
+        <div className="char-stage__hint">
+          <strong>角色模型预览</strong>
+          <span>导入分层 PNG，创建 ArtMesh 后即可在此查看变形效果</span>
+        </div>
+      ) : null}
+      <div className="char-stage__toolbar" aria-label="舞台视图">
+        <button
+          type="button"
+          className="char-stage__btn"
+          onClick={() => resetView()}
+          title="适配视图"
+        >
+          适应视图
+        </button>
+        <span className="char-stage__zoom">{Math.round(view.zoom * 100)}%</span>
+      </div>
+      <div className="char-stage__legend">
+        {tool === 'createWarp'
+          ? '拖拽框选创建 Warp 变形器'
+          : tool === 'createRotation'
+            ? '点击画布放置 Rotation 枢轴'
+            : tool === 'addVertex'
+              ? '点击网格添加控制顶点'
+              : '中键 / 空格拖拽平移 · 滚轮缩放'}
+      </div>
+    </div>
+  );
+}

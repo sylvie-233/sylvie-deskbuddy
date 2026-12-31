@@ -2,14 +2,39 @@ import { create } from 'zustand';
 import type { EditorProject, SimulationResult, ValidationIssue } from '../lib';
 import { createEmptyProject, validateProject } from '../lib';
 
-export type SelectionKind = 'source' | 'frame' | 'animation' | 'candidate' | 'template';
+export type SelectionKind =
+  | 'source'
+  | 'frame'
+  | 'animation'
+  | 'candidate'
+  | 'template'
+  | 'mesh'
+  | 'deformer'
+  | 'parameter'
+  | 'motion'
+  | 'expression'
+  | 'physics';
+
+/** 角色模型相关选择（不重置精灵表预览状态） */
+export const CHARACTER_SELECTION_KINDS: readonly SelectionKind[] = [
+  'mesh',
+  'deformer',
+  'parameter',
+  'motion',
+  'expression',
+  'physics',
+];
+
+export function isCharacterSelectionKind(kind: SelectionKind | null): boolean {
+  return kind !== null && CHARACTER_SELECTION_KINDS.includes(kind);
+}
 
 export interface Selection {
   kind: SelectionKind | null;
   id: string | null;
 }
 
-export type ActiveTab = 'sprite' | 'performance' | 'mapping' | 'export';
+export type ActiveTab = 'sprite' | 'character' | 'performance' | 'mapping' | 'export';
 
 export interface PreviewState {
   /** 缩放百分比 25~400 */
@@ -22,6 +47,17 @@ export interface PreviewState {
   sourceId: string | null;
 }
 
+export const HISTORY_LIMIT = 60;
+
+export interface EditorHistory {
+  past: EditorProject[];
+  future: EditorProject[];
+  /** 事务开始时的工程快照；非空表示进行中的拖拽事务 */
+  transaction: EditorProject | null;
+  /** 当前事务是否已写入 past */
+  transactionPushed: boolean;
+}
+
 /** 编辑器状态中可序列化/可重置的数据部分（不含 actions） */
 export interface EditorData {
   project: EditorProject;
@@ -31,11 +67,24 @@ export interface EditorData {
   validationOpen: boolean;
   simulation: SimulationResult | null;
   preview: PreviewState;
+  history: EditorHistory;
+}
+
+export interface UpdateProjectOptions {
+  /** 是否把本次修改前的工程压入撤销栈（离散编辑传 true；拖拽用 begin/endHistoryTransaction） */
+  history?: boolean;
 }
 
 export interface EditorState extends EditorData {
   setProject: (project: EditorProject) => void;
-  updateProject: (updater: (project: EditorProject) => EditorProject) => void;
+  updateProject: (
+    updater: (project: EditorProject) => EditorProject,
+    options?: UpdateProjectOptions,
+  ) => void;
+  beginHistoryTransaction: () => void;
+  endHistoryTransaction: () => void;
+  undo: () => void;
+  redo: () => void;
   newProject: (name?: string) => void;
   select: (selection: Selection) => void;
   setActiveTab: (tab: ActiveTab) => void;
@@ -69,6 +118,10 @@ export function createInitialPreview(): PreviewState {
  * 初始工程数据：updatedAt 固定为 0，保证 SSR 与客户端首次渲染完全一致（无 hydration mismatch）。
  * 任何修改动作都会通过 updateProject / newProject 写入真实时间戳。
  */
+export function createEmptyHistory(): EditorHistory {
+  return { past: [], future: [], transaction: null, transactionPushed: false };
+}
+
 export function createInitialEditorData(): EditorData {
   const project = createEmptyProject(DEFAULT_PROJECT_NAME, 0);
   return {
@@ -79,7 +132,14 @@ export function createInitialEditorData(): EditorData {
     validationOpen: false,
     simulation: null,
     preview: createInitialPreview(),
+    history: createEmptyHistory(),
   };
+}
+
+function pushPast(past: EditorProject[], snapshot: EditorProject): EditorProject[] {
+  const next = past.length >= HISTORY_LIMIT ? past.slice(past.length - HISTORY_LIMIT + 1) : past.slice();
+  next.push(snapshot);
+  return next;
 }
 
 function clampZoom(zoom: number, fallback: number): number {
@@ -98,15 +158,91 @@ export const useEditorStore = create<EditorState>()((set) => ({
       validationOpen: false,
       simulation: null,
       preview: createInitialPreview(),
+      history: createEmptyHistory(),
     });
   },
 
-  updateProject: (updater) => {
+  updateProject: (updater, options) => {
     set((state) => {
       const next = updater(state.project);
       if (next === state.project) return state;
       const project: EditorProject = { ...next, updatedAt: Date.now() };
-      return { project, validationIssues: validateProject(project) };
+      let history = state.history;
+      if (state.history.transaction) {
+        if (!state.history.transactionPushed) {
+          history = {
+            past: pushPast(state.history.past, state.history.transaction),
+            future: [],
+            transaction: state.history.transaction,
+            transactionPushed: true,
+          };
+        }
+      } else if (options?.history === true) {
+        history = {
+          past: pushPast(state.history.past, state.project),
+          future: [],
+          transaction: null,
+          transactionPushed: false,
+        };
+      }
+      return { project, validationIssues: validateProject(project), history };
+    });
+  },
+
+  beginHistoryTransaction: () => {
+    set((state) => {
+      if (state.history.transaction) return state;
+      return {
+        history: {
+          ...state.history,
+          transaction: state.project,
+          transactionPushed: false,
+        },
+      };
+    });
+  },
+
+  endHistoryTransaction: () => {
+    set((state) => {
+      if (!state.history.transaction) return state;
+      return {
+        history: {
+          past: state.history.past,
+          future: state.history.future,
+          transaction: null,
+          transactionPushed: false,
+        },
+      };
+    });
+  },
+
+  undo: () => {
+    set((state) => {
+      const previous = state.history.past[state.history.past.length - 1];
+      if (!previous) return state;
+      const past = state.history.past.slice(0, -1);
+      const future = [state.project, ...state.history.future].slice(0, HISTORY_LIMIT);
+      return {
+        project: previous,
+        validationIssues: validateProject(previous),
+        simulation: null,
+        history: { past, future, transaction: null, transactionPushed: false },
+      };
+    });
+  },
+
+  redo: () => {
+    set((state) => {
+      const next = state.history.future[0];
+      if (!next) return state;
+      const future = state.history.future.slice(1);
+      const past = pushPast(state.history.past, state.project);
+      return {
+        project: next,
+        validationIssues: validateProject(next),
+        simulation: null,
+        history: { past, future, transaction: null, transactionPushed: false },
+      };
     });
   },
 
@@ -120,11 +256,15 @@ export const useEditorStore = create<EditorState>()((set) => ({
       validationOpen: false,
       simulation: null,
       preview: createInitialPreview(),
+      history: createEmptyHistory(),
     });
   },
 
   select: (selection) => {
     set((state) => {
+      if (isCharacterSelectionKind(selection.kind)) {
+        return { selection: { kind: selection.kind, id: selection.id } };
+      }
       const id = selection.id;
       const preview: PreviewState = {
         ...state.preview,
