@@ -19,7 +19,7 @@
   - `packages/llm`：OpenAI 兼容 Chat Completions 客户端（流式解析、Function Calling、统一错误）；
   - `packages/memory`：本地记忆：条目模型、分类、规则召回、人格装配与写入/遗忘规则；
   - `packages/parser`：文档解析（txt/markdown/pdf/docx/xlsx/csv/pptx）；
-  - `packages/speech`：语音抽象（ASR/TTS 接口、浏览器 Web Speech 实现、mock 提供方、SpeechController）；
+  - `packages/speech`：语音抽象（ASR/TTS 接口、浏览器 Web Speech 实现、DeepSeek 云端 TTS/ASR 提供方、mock 提供方、SpeechController）；
   - `packages/storage`：本地存储适配（设置、API Key 加密、会话、轨迹、记忆、笔记、待办、日志、演出配置读取）；
   - `packages/phaser`：Phaser 角色表现层（PetGame、PetScene、PetController、演出运行时、占位场景、场景工具）；
   - `packages/react`：React 基础组件（气泡、聊天面板、工具卡片、弹窗、设置表单与 9 个设置分区、主题样式）；
@@ -60,14 +60,14 @@ pnpm format              # prettier --write
 
 **进程边界（`docs/技术栈与目录结构规范-v1.md` 第 4 章）**：
 - 主进程 `apps/desktop/src/main`：窗口（宠物窗 / 聊天窗 / 设置窗）、托盘、全局快捷键、窗口位置持久化、设置与加密存储、LLM 客户端、AgentHost、插件执行、文件系统与确认流程、演出配置与图集读取；
-- Preload `apps/desktop/src/preload/index.ts`：通过 `contextBridge` 暴露 `window.deskBuddy`（`platform` / `versions` / `agent` / `memory` / `settings` / `fs` / `pet`），不暴露 Node API；
+- Preload `apps/desktop/src/preload/index.ts`：通过 `contextBridge` 暴露 `window.deskBuddy`（`platform` / `versions` / `agent` / `memory` / `settings` / `fs` / `pet` / `speech`），不暴露 Node API；
 - 渲染进程 `apps/desktop/src/renderer`：同一 Vite 入口按 `?window=pet|chat|settings` 渲染对应窗口（`renderer.tsx`），`PetWindow` / `ChatWindow` / `SettingsWindow` + Zustand stores（`stores/{chatStore,bubbleStore,confirmStore}.ts`）+ `components/GlobalConfirmDialog.tsx`；
 - 插件（`plugins/*`）：只依赖 `types` / `core`（及必要的 `storage` / `parser`），不直接接触 Electron；由主进程注入 `PluginContext`、文件系统与模型能力。
 
 **IPC**（通道常量在 `apps/desktop/src/main/channels.ts`，契约在 `packages/types/src/ipc.ts`）：
 - `agent:chat-start` / `agent:chat-cancel` / `agent:stream-event` / `agent:invoke-tool` / `agent:get-plugins` / `agent:set-plugin-enabled` / `agent:get-plugin-settings` / `agent:save-plugin-settings` / `agent:get-sessions` / `agent:create-session` / `agent:delete-session` / `agent:get-session` / `agent:confirm` / `agent:confirm-request` / `agent:confirm-resolved` / `agent:get-trace` / `agent:get-performance-config` / `agent:reload-performance-config` / `agent:get-atlas-assets`；
 - `performance:config`、`pet:*`（流式推送 `pet:agent-event` / `pet:state-change` / `pet:mood-change` / `pet:bond-change`，窗口操作 `pet:set-always-on-top` / `set-mouse-passthrough` / `move-by` / `open-settings` / `hide-window` / `show-window` / `minimize-window` / `report-mood` / `toggle-chat` / `show-chat`）；
-- `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/list-directory/search-files/open-file/open-folder）。
+- `memory:*`（list/save/forget/clear/get-bond/save-bond）、`settings:get` / `settings:save` / `settings:updated`、`fs:*`（pick-directory/list-directory/search-files/open-file/open-folder）、`speech:synthesize` / `speech:transcribe`（主进程调用 DeepSeek `/v1/tools/tts`、`/v1/tools/asr`，返回 `SpeechServiceResult<T>`，API Key 仅留在主进程）。
 - `ipc.ts` 的 `handle/on` 包装会校验 `event.senderFrame.url`（仅信任打包/开发渲染入口），不受信任的 invoke 抛 `untrusted sender`。
 
 **状态流**：
@@ -117,7 +117,9 @@ pnpm format              # prettier --write
 
 - `AsrProvider` / `TtsProvider` 契约与 `SpeechController`（生命周期、状态机、错误映射）；
 - `BrowserSpeechRecognitionAsrProvider`（Web Speech `SpeechRecognition` / `webkitSpeechRecognition`）、`WebSpeechTts`（`speechSynthesis`）、`MockAsrProvider` / `MockTtsProvider`（测试与无麦克风降级）；
-- 桌面端 `renderer/lib/speech.ts` 负责环境能力探测与设置映射；当前未实现 `openai-compatible` 云端 ASR/TTS 适配。
+- `deepseek.ts`：DeepSeek 语音接口客户端——`synthesizeDeepSeekSpeech`（`POST /v1/tools/tts`，`voice_id` `stella`/`tide`、`format: 'wav'`、`filter_markdown`，≤10000 字符/≤64 KiB，校验 WAV 头）与 `transcribeDeepSeekSpeech`（`POST /v1/tools/asr`，multipart `file`，≤8 MiB，返回 `{ text, duration_ms, request_id }`）；`buildDeepSeekToolsUrl` 兼容 `https://api.deepseek.com` 与带 `/v1`、`/tools` 后缀的地址；HTTP/超时/网络错误按统一 `AppError` 分类；
+- `deepseekTts.ts` / `deepseekAsr.ts`：`DeepSeekTtsProvider`（经注入的 `synthesize` 合成 WAV，`URL.createObjectURL` + `HTMLAudioElement` 播放、本地音量、取消/过期令牌保护）与 `DeepSeekAsrProvider`（经注入的 `recorder` 录音、`transcribe` 整段转写、取消会话号丢弃过期结果，`mapRecorderError` 映射麦克风权限/占用/中断错误）；默认语音提供方仍为 `web-speech`，`asrProvider` 可为 `web-speech` / `deepseek` / `mock`，`ttsProvider` 可为 `web-speech` / `deepseek`；
+- 桌面端 `renderer/lib/speech.ts`：环境能力探测（`readSpeechAvailability().ui.deepseek`）、`SettingsAwareTtsProvider` / `SettingsAwareAsrProvider` 按当前设置路由到系统语音或 DeepSeek（经 preload `speech.synthesize` / `speech.transcribe`）；`renderer/lib/audioRecorder.ts` 的 `PcmWavRecorder` 用 Web Audio 采集麦克风、重采样到 16 kHz 单声道并编码 16 位 PCM WAV（单次最长 120 秒）。
 
 ### `packages/storage`
 
@@ -134,7 +136,7 @@ pnpm format              # prettier --write
 ### `packages/react`
 
 - 组件：`bubbles.tsx`（气泡）、`ChatPanel.tsx`（聊天面板）、`cards.tsx`（工具结果卡片）、`dialogs.tsx`（确认弹窗）、`toolbar.tsx`、`icons.tsx`；
-- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
+- 设置：`settings/SettingsPanel.tsx` 与 `shared.ts`、`basicSections.tsx` 等，9 个页签：通用（快捷键、开机自启动、待机低频 5000–600000ms）、模型、语音（ASR/TTS 开关与提供方、DeepSeek 音色 `stella`/`tide`、过滤 Markdown、可选语音 Base URL、系统语音语速/音调/音量/音色；DeepSeek 模式下按可用性与 API Key 显示提示）、人格、角色（置顶、缩放 0.5–2、透明度 0.2–1、气泡开关与透明度）、隐私（隐私模式、上传确认、本地日志开关 `logSavingEnabled` 默认开启）、授权目录、插件、记忆；导出 `normalizePetDisplay`、`mergePetDisplay`、`normalizePrivacySettings`、`mergePrivacySettings`、`buildSaveSettingsRequest` 等纯函数；
 - 样式：`styles.css`（通用主题）。
 
 ### `plugins/*`
@@ -157,11 +159,11 @@ pnpm format              # prettier --write
 - `src/main/security.ts`：CSP、导航/新窗口拦截、渲染入口信任策略；
 - `src/main/atlasAssets.ts`：读取并校验图集，供 `agent:get-atlas-assets` 返回 `AtlasAssetsPayload`（含 image data URL、`loadedFrom`、errors/warnings）；目录优先级：`DESKBUDDY_ATLAS_DIR` → `userData/atlases`（含 `atlas.json`）→ 打包 `resourcesPath/atlases` → 开发 `app.getAppPath()/src/renderer/phaser/assets/atlases`；校验用 `validateAtlasDocument` + `validateAtlasAgainstConfig`，图片需在目录内且 ≤20MB；配置重载/调参变更后清缓存；
 - `src/main/ipc.ts`：所有 IPC handler（sender 校验、pendingConfirms、记住上传确认后持久化并广播设置）；
-- `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
+- `src/main/services.ts`：`Services`（设置/记忆/文件/插件/会话/摘要/导出图集/确认/演出配置/日志/DeepSeek 语音合成与转写）；`synthesizeSpeech` / `transcribeSpeech` 使用加密存储的 API Key 与 `resolveSpeechBaseUrl()`（`settings.speech.speechBaseUrl` 优先，留空沿用 `settings.model.baseUrl`）；`applyAutoLaunch` 用 `app.setLoginItemSettings`；插件调用日志按 `logSavingEnabled` 控制；演出配置与授权目录等业务逻辑在此编排；
 - `src/main/mockLlm.ts`：E2E 专用 mock LLM（`DESKBUDDY_E2E_MOCK_LLM=1`，`DESKBUDDY_E2E_SEARCH_ROOT` 指定搜索根，`DESKBUDDY_E2E_NO_OPEN=1` 禁止外部打开，`DESKBUDDY_E2E_DEVTOOLS=1` 打开 DevTools）；
 - `src/preload/index.ts`：`window.deskBuddy` 完整 API；
 - `src/renderer/windows/pet/PetWindow.tsx`：宠物窗（工具栏、气泡、确认条、Phaser 容器；并行拉取演出配置/设置/关系/图集，图集缺失或校验失败时回退占位角色）；
-- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示）；TTS 统一由宠物窗 `lineText` 播报，避免双声；
+- `src/renderer/windows/chat/ChatWindow.tsx`：聊天窗（会话列表/新建/删除、流式消息、工具卡片、确认弹窗、语音输入 ASR 与状态展示；按 `speech.asrProvider` 路由，DeepSeek 转写期间显示「正在转写语音…」）；TTS 统一由宠物窗 `lineText` 播报，避免双声；
 - `src/renderer/windows/settings/SettingsWindow.tsx`：设置窗；
 - `src/renderer/lib/performance.ts`：`isValidAtlasPayload`、`atlasPayloadSignature`（FNV-1a，用于判断是否需重建 Phaser 场景）；
 - `forge.config.ts`：打包配置，`extraResource` 包含 `config/`、`assets/` 与 `src/renderer/phaser/assets/atlases`（含 `.gitkeep` 占位目录）。
@@ -213,14 +215,14 @@ pnpm format              # prettier --write
 
 ## 测试
 
-- 全仓 74 个测试文件 / **1264 项** Vitest 测试：
-  - `packages/core`：206（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化等）；
+- 全仓 76 个测试文件 / **1296 项** Vitest 测试：
+  - `packages/core`：207（状态机、心情、关系、候选池/台词/回退、演出导演、配置校验、路径安全、设置归一化等）；
   - `apps/editor`（`@deskbuddy/editor`）：339（编辑器模型/校验/导出、演出模拟与 core 口径一致性、导出辅助等）；
-  - `packages/react`：75（气泡/设置分区归一化/合并等）；
+  - `packages/react`：77（气泡/设置分区归一化/合并、DeepSeek 语音设置项等）；
   - `packages/phaser`：67（PetController、表现运行时、图集 idle 与场景工具）；
   - `packages/agent-host`：93（注册表、Host 流式/工具/隐私/脱敏、ConfirmManager、trace、schema）；
   - `plugins/*`：164（文件检索、文档摘要、笔记、待办、角色表现、记忆）；
-  - `packages/speech`：99；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
+  - `packages/speech`：128（含 DeepSeek TTS/ASR 客户端与提供方）；`packages/llm`：72；`packages/parser`：61；`packages/memory`：50；`packages/storage`：38；
 - `apps/desktop` 无单元测试；`apps/desktop/scripts/e2e-smoke.mjs` 为打包产物 Electron Playwright E2E（`DESKBUDDY_E2E_MOCK_LLM=1`，临时 userData/workspace）：宠物窗加载与 canvas、设置读取/保存与广播/不泄露 apiKey、6 个插件与演出配置、会话聊天流式事件（`phase` → `tool_call(search_files)` → `tool_result` → `chunk` → `done`）、`userData` 落盘、聊天窗 DOM 与截图；已在真实 DeepSeek API（`deepseek-flash`）下人工验证全链路（该次验证脚本与密钥未入库）。
 
 ## 代码约定
@@ -236,7 +238,7 @@ pnpm format              # prettier --write
 
 ## 已知范围
 
-- 语音：ASR/TTS 仅实现浏览器 Web Speech 与 mock，适配器接口预留 `openai-compatible` 但未接入云端语音；真实麦克风/系统语音未自动化测试（E2E 不启用真实语音）；
+- 语音：ASR/TTS 支持浏览器 Web Speech、DeepSeek 云端语音（`/v1/tools/tts`、`/v1/tools/asr`，复用模型 API Key，可在语音设置切换提供方/音色/Base URL）与 mock；`openai-compatible` 旧值仍可解析但视为 `web-speech`；DeepSeek 语音合成不支持语速/音调调节（仅本地音量生效），语音识别为整段录音后转写（单次最长 120 秒、≤8 MiB）；真实麦克风/系统语音与云端语音未自动化测试（E2E 不启用真实语音）；
 - 系统集成：开机自启动（`app.setLoginItemSettings`）与全局快捷键的实际注册效果因平台/环境未自动化覆盖；默认快捷键配置见 `DEFAULT_PET_DISPLAY.shortcut`，注册失败仅警告；
 - 桌面端无单元测试；E2E 使用 mock LLM，真实模型链路为人工验证；编辑器未接入自动 E2E（逻辑有 339 项单测）；
 - 编辑器导出通过浏览器逐个下载文件（JSON 与 PNG 图集），无 WebP 导出、文件夹/ZIP 打包导出；`asset-mapping.json` 已导出但桌面主进程尚未消费；分层变形为 P2 预留字段，未实现变形编辑；
