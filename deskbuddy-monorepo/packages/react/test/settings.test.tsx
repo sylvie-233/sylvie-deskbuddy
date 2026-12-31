@@ -481,13 +481,73 @@ describe('settings sections', () => {
     expect(html).toContain('语音合成（TTS）');
     expect(html).toContain('语音识别（ASR）');
     expect(html).toContain('语音识别提供方');
+    expect(html).toContain('语音合成提供方');
     expect(html).toContain('系统语音识别（web-speech）');
-    expect(html).toContain('OpenAI 兼容云端转写');
+    expect(html).toContain('DeepSeek 云端语音识别');
+    expect(html).toContain('DeepSeek 云端语音合成');
     expect(html).toContain('模拟（调试用）');
     expect(html).toContain('1.3');
     expect(html).toContain('0.8');
     expect(html).toContain('50%');
     expect(html).not.toContain('当前环境不支持系统语音识别');
+  });
+
+  it('renders DeepSeek speech configuration and key warnings', () => {
+    const html = renderToStaticMarkup(
+      <SpeechSettingsSection
+        value={{
+          asrEnabled: true,
+          ttsEnabled: true,
+          rate: 1,
+          pitch: 1,
+          volume: 0.9,
+          voice: '',
+          asrProvider: 'deepseek',
+          ttsProvider: 'deepseek',
+          ttsVoiceId: 'tide',
+          ttsFilterMarkdown: false,
+          speechBaseUrl: 'https://api.deepseek.com/v1',
+        }}
+        onChange={noop}
+        availability={{ asr: true, tts: true, deepseek: { asr: true, tts: true } }}
+        apiKeyConfigured={false}
+      />,
+    );
+    expect(html).toContain('DeepSeek 音色');
+    expect(html).toContain('女声（stella）');
+    expect(html).toContain('男声（tide）');
+    expect(html).toContain('播报前过滤 Markdown 符号');
+    expect(html).toContain('语音服务 Base URL（可选）');
+    expect(html).toContain('https://api.deepseek.com/v1');
+    expect(html).toContain('DeepSeek 语音合成不支持调节语速与音调');
+    expect(html).toContain('单次录音最长 120 秒');
+    expect(html).toContain('尚未配置 API Key，DeepSeek 语音识别不可用');
+    expect(html).toContain('尚未配置 API Key，DeepSeek 语音合成不可用');
+    expect(html).not.toContain('当前环境不支持系统语音识别');
+
+    const ready = renderToStaticMarkup(
+      <SpeechSettingsSection
+        value={{ asrEnabled: true, ttsEnabled: true, asrProvider: 'deepseek', ttsProvider: 'deepseek' }}
+        onChange={noop}
+        availability={{ asr: false, tts: false, deepseek: { asr: true, tts: true } }}
+        apiKeyConfigured
+      />,
+    );
+    expect(ready).not.toContain('尚未配置 API Key');
+    expect(ready).not.toContain('当前环境不支持系统语音合成');
+  });
+
+  it('warns when the DeepSeek speech bridge or microphone is unavailable', () => {
+    const html = renderToStaticMarkup(
+      <SpeechSettingsSection
+        value={{ asrEnabled: true, ttsEnabled: true, asrProvider: 'deepseek', ttsProvider: 'deepseek' }}
+        onChange={noop}
+        availability={{ asr: true, tts: true, deepseek: { asr: false, tts: false } }}
+        apiKeyConfigured
+      />,
+    );
+    expect(html).toContain('当前环境不支持麦克风录音或主进程语音服务，DeepSeek 语音识别不可用。');
+    expect(html).toContain('当前环境不支持音频播放或主进程语音服务，DeepSeek 语音合成不可用。');
   });
 
   it('renders PersonalitySection as read-only by default', () => {

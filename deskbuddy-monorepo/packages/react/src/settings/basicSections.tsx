@@ -222,21 +222,36 @@ export interface SpeechSettingsSectionProps {
   value: SpeechSettings;
   onChange(patch: Partial<SpeechSettings>): void;
   availability?: SpeechAvailability;
+  /** 是否已配置 API Key（DeepSeek 云端语音需要） */
+  apiKeyConfigured?: boolean;
 }
 
 type AsrProvider = NonNullable<SpeechSettings['asrProvider']>;
+type TtsProvider = NonNullable<SpeechSettings['ttsProvider']>;
+type TtsVoiceId = NonNullable<SpeechSettings['ttsVoiceId']>;
 
 const ASR_PROVIDERS: { value: AsrProvider; label: string }[] = [
   { value: 'web-speech', label: '系统语音识别（web-speech）' },
-  { value: 'openai-compatible', label: 'OpenAI 兼容云端转写' },
+  { value: 'deepseek', label: 'DeepSeek 云端语音识别' },
   { value: 'mock', label: '模拟（调试用）' },
 ];
 
-/** 语音设置分区：ASR/TTS 开关、语速/音调/音量、音色与识别提供方 */
+const TTS_PROVIDERS: { value: TtsProvider; label: string }[] = [
+  { value: 'web-speech', label: '系统语音合成（web-speech）' },
+  { value: 'deepseek', label: 'DeepSeek 云端语音合成' },
+];
+
+const DEEPSEEK_TTS_VOICES: { value: TtsVoiceId; label: string }[] = [
+  { value: 'stella', label: '女声（stella）' },
+  { value: 'tide', label: '男声（tide）' },
+];
+
+/** 语音设置分区：ASR/TTS 开关、提供方、DeepSeek 云端参数与系统语音参数 */
 export function SpeechSettingsSection({
   value,
   onChange,
   availability,
+  apiKeyConfigured,
 }: SpeechSettingsSectionProps) {
   const uid = useId();
   const asrEnabled = value?.asrEnabled !== false;
@@ -255,12 +270,23 @@ export function SpeechSettingsSection({
       : 0.9;
   const voice = typeof value?.voice === 'string' ? value.voice : '';
   const provider: AsrProvider =
-    value?.asrProvider === 'openai-compatible' || value?.asrProvider === 'mock'
+    value?.asrProvider === 'deepseek' || value?.asrProvider === 'mock'
       ? value.asrProvider
       : 'web-speech';
+  const ttsProvider: TtsProvider = value?.ttsProvider === 'deepseek' ? 'deepseek' : 'web-speech';
+  const ttsVoiceId: TtsVoiceId = value?.ttsVoiceId === 'tide' ? 'tide' : 'stella';
+  const ttsFilterMarkdown = value?.ttsFilterMarkdown !== false;
+  const speechBaseUrl = typeof value?.speechBaseUrl === 'string' ? value.speechBaseUrl : '';
 
   const asrUnavailable = availability !== undefined && availability.asr === false;
   const ttsUnavailable = availability !== undefined && availability.tts === false;
+  const deepseekAsrBridgeUnavailable =
+    availability?.deepseek !== undefined && availability.deepseek.asr === false;
+  const deepseekTtsBridgeUnavailable =
+    availability?.deepseek !== undefined && availability.deepseek.tts === false;
+  const showDeepSeek = provider === 'deepseek' || ttsProvider === 'deepseek';
+  const asrMissingKey = provider === 'deepseek' && apiKeyConfigured === false;
+  const ttsMissingKey = ttsProvider === 'deepseek' && apiKeyConfigured === false;
 
   return (
     <section className="db-section" data-section="speech" aria-label="语音设置">
@@ -269,14 +295,34 @@ export function SpeechSettingsSection({
         <p className="db-section__desc">配置语音输入与角色语音播报。</p>
       </div>
 
-      {asrUnavailable ? (
+      {provider === 'web-speech' && asrUnavailable ? (
         <div className="db-alert db-alert--warning" role="status">
           当前环境不支持系统语音识别，语音输入可能不可用。
         </div>
       ) : null}
-      {ttsUnavailable ? (
+      {provider === 'deepseek' && deepseekAsrBridgeUnavailable ? (
+        <div className="db-alert db-alert--warning" role="status">
+          当前环境不支持麦克风录音或主进程语音服务，DeepSeek 语音识别不可用。
+        </div>
+      ) : null}
+      {asrMissingKey ? (
+        <div className="db-alert db-alert--warning" role="status">
+          尚未配置 API Key，DeepSeek 语音识别不可用，请先在“模型”页填写 API Key。
+        </div>
+      ) : null}
+      {ttsProvider === 'web-speech' && ttsUnavailable ? (
         <div className="db-alert db-alert--warning" role="status">
           当前环境不支持系统语音合成，播报功能可能不可用。
+        </div>
+      ) : null}
+      {ttsProvider === 'deepseek' && deepseekTtsBridgeUnavailable ? (
+        <div className="db-alert db-alert--warning" role="status">
+          当前环境不支持音频播放或主进程语音服务，DeepSeek 语音合成不可用。
+        </div>
+      ) : null}
+      {ttsMissingKey ? (
+        <div className="db-alert db-alert--warning" role="status">
+          尚未配置 API Key，DeepSeek 语音合成不可用，请先在“模型”页填写 API Key。
         </div>
       ) : null}
 
@@ -316,46 +362,161 @@ export function SpeechSettingsSection({
 
       <div className="db-section__grid">
         <div className="db-field">
-          <div className="db-field__label-row">
-            <label className="db-field__label" htmlFor={`${uid}-rate`}>
-              语速
-            </label>
-            <span className="db-range__value">{rate.toFixed(1)}</span>
-          </div>
-          <input
-            id={`${uid}-rate`}
-            name="rate"
-            className="db-range"
-            type="range"
-            min={0.5}
-            max={2}
-            step={0.1}
-            value={rate}
-            onChange={(event) => onChange({ rate: clampNumber(event.target.value, 0.5, 2, 1) })}
-          />
-          <span className="db-field__hint">范围 0.5~2.0，默认 1.0。</span>
+          <label className="db-field__label" htmlFor={`${uid}-tts-provider`}>
+            语音合成提供方
+          </label>
+          <select
+            id={`${uid}-tts-provider`}
+            name="ttsProvider"
+            className="db-select"
+            value={ttsProvider}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (next === 'web-speech' || next === 'deepseek') {
+                onChange({ ttsProvider: next });
+              }
+            }}
+          >
+            {TTS_PROVIDERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="db-field">
-          <div className="db-field__label-row">
-            <label className="db-field__label" htmlFor={`${uid}-pitch`}>
-              音调
-            </label>
-            <span className="db-range__value">{pitch.toFixed(1)}</span>
-          </div>
-          <input
-            id={`${uid}-pitch`}
-            name="pitch"
-            className="db-range"
-            type="range"
-            min={0}
-            max={2}
-            step={0.1}
-            value={pitch}
-            onChange={(event) => onChange({ pitch: clampNumber(event.target.value, 0, 2, 1) })}
-          />
-          <span className="db-field__hint">范围 0~2.0，默认 1.0。</span>
+          <label className="db-field__label" htmlFor={`${uid}-provider`}>
+            语音识别提供方
+          </label>
+          <select
+            id={`${uid}-provider`}
+            name="asrProvider"
+            className="db-select"
+            value={provider}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (next === 'web-speech' || next === 'deepseek' || next === 'mock') {
+                onChange({ asrProvider: next });
+              }
+            }}
+          >
+            {ASR_PROVIDERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
         </div>
+
+        {ttsProvider === 'web-speech' ? (
+          <>
+            <div className="db-field">
+              <div className="db-field__label-row">
+                <label className="db-field__label" htmlFor={`${uid}-rate`}>
+                  语速
+                </label>
+                <span className="db-range__value">{rate.toFixed(1)}</span>
+              </div>
+              <input
+                id={`${uid}-rate`}
+                name="rate"
+                className="db-range"
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={rate}
+                onChange={(event) =>
+                  onChange({ rate: clampNumber(event.target.value, 0.5, 2, 1) })
+                }
+              />
+              <span className="db-field__hint">范围 0.5~2.0，默认 1.0。</span>
+            </div>
+
+            <div className="db-field">
+              <div className="db-field__label-row">
+                <label className="db-field__label" htmlFor={`${uid}-pitch`}>
+                  音调
+                </label>
+                <span className="db-range__value">{pitch.toFixed(1)}</span>
+              </div>
+              <input
+                id={`${uid}-pitch`}
+                name="pitch"
+                className="db-range"
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={pitch}
+                onChange={(event) =>
+                  onChange({ pitch: clampNumber(event.target.value, 0, 2, 1) })
+                }
+              />
+              <span className="db-field__hint">范围 0~2.0，默认 1.0。</span>
+            </div>
+
+            <div className="db-field db-field--full">
+              <label className="db-field__label" htmlFor={`${uid}-voice`}>
+                音色名称
+              </label>
+              <input
+                id={`${uid}-voice`}
+                name="voice"
+                className="db-input"
+                type="text"
+                value={voice}
+                onChange={(event) => onChange({ voice: event.target.value })}
+                placeholder="留空使用系统默认音色"
+                autoComplete="off"
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="db-field">
+              <label className="db-field__label" htmlFor={`${uid}-tts-voice`}>
+                DeepSeek 音色
+              </label>
+              <select
+                id={`${uid}-tts-voice`}
+                name="ttsVoiceId"
+                className="db-select"
+                value={ttsVoiceId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (next === 'stella' || next === 'tide') {
+                    onChange({ ttsVoiceId: next });
+                  }
+                }}
+              >
+                {DEEPSEEK_TTS_VOICES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="db-field">
+              <label className="db-checkbox" htmlFor={`${uid}-filter-markdown`}>
+                <input
+                  id={`${uid}-filter-markdown`}
+                  type="checkbox"
+                  name="ttsFilterMarkdown"
+                  checked={ttsFilterMarkdown}
+                  onChange={(event) => onChange({ ttsFilterMarkdown: event.target.checked })}
+                />
+                <span className="db-checkbox__box" aria-hidden="true">
+                  <CheckIcon size={12} />
+                </span>
+                <span>播报前过滤 Markdown 符号</span>
+              </label>
+              <span className="db-field__hint">关闭后会原样朗读 Markdown 标记。</span>
+            </div>
+          </>
+        )}
 
         <div className="db-field">
           <div className="db-field__label-row">
@@ -380,45 +541,44 @@ export function SpeechSettingsSection({
           <span className="db-field__hint">范围 0~100%。</span>
         </div>
 
-        <div className="db-field">
-          <label className="db-field__label" htmlFor={`${uid}-provider`}>
-            语音识别提供方
-          </label>
-          <select
-            id={`${uid}-provider`}
-            name="asrProvider"
-            className="db-select"
-            value={provider}
-            onChange={(event) => {
-              const next = event.target.value;
-              if (next === 'web-speech' || next === 'openai-compatible' || next === 'mock') {
-                onChange({ asrProvider: next });
-              }
-            }}
-          >
-            {ASR_PROVIDERS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showDeepSeek ? (
+          <div className="db-field db-field--full">
+            <label className="db-field__label" htmlFor={`${uid}-speech-base-url`}>
+              语音服务 Base URL（可选）
+            </label>
+            <input
+              id={`${uid}-speech-base-url`}
+              name="speechBaseUrl"
+              className="db-input"
+              type="text"
+              value={speechBaseUrl}
+              onChange={(event) => onChange({ speechBaseUrl: event.target.value })}
+              placeholder="留空沿用模型设置的 Base URL（如 https://api.deepseek.com/v1）"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <span className="db-field__hint">
+              DeepSeek 语音接口为 /v1/tools/tts 与 /v1/tools/asr，复用「模型」页的 API
+              Key；留空时沿用模型 Base URL。
+            </span>
+          </div>
+        ) : null}
 
-        <div className="db-field db-field--full">
-          <label className="db-field__label" htmlFor={`${uid}-voice`}>
-            音色名称
-          </label>
-          <input
-            id={`${uid}-voice`}
-            name="voice"
-            className="db-input"
-            type="text"
-            value={voice}
-            onChange={(event) => onChange({ voice: event.target.value })}
-            placeholder="留空使用系统默认音色"
-            autoComplete="off"
-          />
-        </div>
+        {ttsProvider === 'deepseek' ? (
+          <div className="db-field db-field--full">
+            <span className="db-field__hint">
+              DeepSeek 语音合成不支持调节语速与音调，仅音量在本地生效。
+            </span>
+          </div>
+        ) : null}
+
+        {provider === 'deepseek' ? (
+          <div className="db-field db-field--full">
+            <span className="db-field__hint">
+              点击麦克风开始录音，再次点击结束并整段转写；单次录音最长 120 秒。
+            </span>
+          </div>
+        ) : null}
       </div>
     </section>
   );

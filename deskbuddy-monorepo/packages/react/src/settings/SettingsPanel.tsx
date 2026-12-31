@@ -240,6 +240,7 @@ export function SettingsPanel({
               value={draft.speech}
               onChange={updateSpeech}
               availability={speechAvailability}
+              apiKeyConfigured={apiKeyConfigured}
             />
           ) : null}
 
