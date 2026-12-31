@@ -6,6 +6,7 @@ export * from './stateMachine';
 export * from './moodModel';
 export * from './bondModel';
 export * from './performancePool';
+export * from './actionCatalog';
 export * from './lineBank';
 export * from './assetFallback';
 export * from './mapping';

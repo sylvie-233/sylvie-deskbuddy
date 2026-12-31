@@ -1,4 +1,4 @@
-import type { PetAction, PetEmotion } from './pet';
+import type { PetEmotion } from './pet';
 
 /** 内在心情标签：短期波动、带惯性、会随时间平复 */
 export type MoodLabel =
@@ -92,7 +92,8 @@ export interface BondTuning {
 export interface PerformanceCandidate {
   id: string;
   event: PerformanceEvent;
-  action: PetAction;
+  /** 动作名：内置动作或角色模型 Motion 的自定义 action */
+  action: string;
   emotion: PetEmotion;
   effects?: string[];
   /** 台词模板 ID，可空表示无台词 */

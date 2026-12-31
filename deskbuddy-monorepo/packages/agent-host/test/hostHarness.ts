@@ -10,6 +10,7 @@ import type {
   PluginLogger,
   PluginPaths,
 } from '@deskbuddy/types';
+import type { ActionCatalog } from '@deskbuddy/core';
 import { AgentHost } from '../src/host';
 import { PluginRegistry } from '../src/registry';
 import type { LlmHandler } from './helpers';
@@ -45,6 +46,7 @@ export interface HarnessOptions {
   onConfirmSettled?: (requestId: string, decision: ConfirmDecision) => void;
   logger?: Partial<PluginLogger>;
   maxToolSteps?: number;
+  actionCatalog?: ActionCatalog;
   now?: () => number;
 }
 
@@ -110,6 +112,7 @@ export async function createHarness(options: HarnessOptions = {}) {
     ...(options.logger ? { logger: options.logger } : {}),
     now: options.now ?? (() => 1735689600000),
     ...(options.maxToolSteps !== undefined ? { maxToolSteps: options.maxToolSteps } : {}),
+    ...(options.actionCatalog ? { getActionCatalog: () => options.actionCatalog as ActionCatalog } : {}),
   });
   hostRef.current = host;
 

@@ -1,6 +1,6 @@
 import type { AppError } from './errors';
 import type { PerformanceEvent } from './mood';
-import type { PetAction, PetEmotion, PetState } from './pet';
+import type { PetEmotion, PetState } from './pet';
 import type { ConfirmRequest, PluginResult } from './plugin';
 import type { ChatMessage } from './session';
 
@@ -44,7 +44,8 @@ export type AgentStreamEvent =
       state: PetState;
       event?: PerformanceEvent;
       emotion?: PetEmotion;
-      action?: PetAction;
+      /** 角色动作名：内置动作或角色模型 Motion 的自定义 action */
+      action?: string;
       intensity?: number;
       vars?: Record<string, string>;
       force?: boolean;
@@ -52,7 +53,8 @@ export type AgentStreamEvent =
   | {
       type: 'perform';
       streamId: string;
-      action: PetAction;
+      /** 角色动作名：内置动作或角色模型 Motion 的自定义 action */
+      action: string;
       emotion?: PetEmotion;
       effect?: string;
       intensity?: number;

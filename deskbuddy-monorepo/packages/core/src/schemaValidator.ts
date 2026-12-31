@@ -4,11 +4,11 @@ import type {
   ToolDefinition,
 } from '@deskbuddy/types';
 import type { ValidationIssue } from './configValidation';
+import { isActionName } from './actionCatalog';
 import { isErrorCode } from './errors';
 import {
   isFiniteNumber,
   isNonEmptyString,
-  isPetAction,
   isPetEmotion,
   isPetState,
   isRecord,
@@ -249,8 +249,8 @@ export function validatePluginResult(value: unknown): string[] {
       if (state.emotion !== undefined && !isPetEmotion(state.emotion)) {
         errors.push(`state.emotion 不是合法情绪：${String(state.emotion)}`);
       }
-      if (state.action !== undefined && !isPetAction(state.action)) {
-        errors.push(`state.action 不是合法动作：${String(state.action)}`);
+      if (state.action !== undefined && !isActionName(state.action)) {
+        errors.push(`state.action 不是合法动作名：${String(state.action)}`);
       }
       if (
         state.intensity !== undefined &&

@@ -1,10 +1,9 @@
 import {
-  PET_ACTIONS,
   PET_EMOTIONS,
   PET_STATES,
   clamp,
   createAppError,
-  isPetAction,
+  isActionName,
   isPetEmotion,
   isPetState,
   isRecord,
@@ -38,9 +37,8 @@ const SET_PET_STATE_TOOL: ToolDefinition = {
       },
       action: {
         type: 'string',
-        enum: [...PET_ACTIONS],
         description:
-          '可选角色动作：dance 跳舞、sing 唱歌、jump 跳跃、spin 转圈、heart 比心、wave 挥手、clap 拍手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉、shy 害羞、pose 摆造型、backflip 翻跟头、think 思考、cry 哭、angry 生气、eat 吃东西、salute 敬礼、sneeze 打喷嚏等',
+          '可选角色动作：内置动作如 dance 跳舞、sing 唱歌、jump 跳跃、spin 转圈、heart 比心、wave 挥手、clap 拍手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉、shy 害羞、pose 摆造型、backflip 翻跟头、think 思考、cry 哭、angry 生气、eat 吃东西、salute 敬礼、sneeze 打喷嚏等；也支持当前角色模型 Motion 提供的自定义动作（见系统提示词中的可用角色动作目录）',
       },
       intensity: {
         type: 'number',
@@ -120,8 +118,16 @@ export const petExpressionPlugin: DeskBuddyPlugin = {
 
       const action = normalized.action;
       if (action !== undefined) {
-        if (!isPetAction(action)) {
+        if (!isActionName(action)) {
           return errorResult(toolName, 'PLUGIN_PARAM_INVALID', '角色动作不合法');
+        }
+        const services = context.services;
+        if (
+          services &&
+          typeof services.isActionAvailable === 'function' &&
+          !services.isActionAvailable(action)
+        ) {
+          return errorResult(toolName, 'PLUGIN_PARAM_INVALID', `未知角色动作：${action}`);
         }
         hint.action = action;
       }

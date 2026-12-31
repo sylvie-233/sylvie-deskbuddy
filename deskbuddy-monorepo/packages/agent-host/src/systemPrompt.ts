@@ -1,4 +1,6 @@
 import type { AppSettings, MemoryCategory, MemoryEntry } from '@deskbuddy/types';
+import type { ActionCatalog } from '@deskbuddy/core';
+import { formatActionCatalogLines } from '@deskbuddy/core';
 import { scrubSensitiveText } from './trace';
 
 /** 可复用的系统提示词规则文案（回复风格、工具使用、文件边界、禁编造） */
@@ -31,6 +33,8 @@ export interface BuildSystemPromptOptions {
   tools?: Array<{ name: string; description: string }>;
   now?: number;
   privacyMode?: boolean;
+  /** 动作目录：模型存在时动态列出模型 Motion 提供的动作（名称 + action） */
+  actionCatalog?: ActionCatalog;
 }
 
 const MEMORY_CATEGORY_ORDER: readonly MemoryCategory[] = ['personality', 'preference', 'fact'];
@@ -139,6 +143,20 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
   sections.push(DEFAULT_SYSTEM_RULES);
   sections.push(buildToolSection(tools));
+
+  const actionCatalog = options.actionCatalog;
+  if (actionCatalog && actionCatalog.hasModel && actionCatalog.modelEntries.length > 0) {
+    const actionLines = formatActionCatalogLines(actionCatalog);
+    if (actionLines.length > 0) {
+      sections.push(
+        [
+          '【可用角色动作】',
+          '以下为当前角色模型可播放的动作；调用 set_pet_state 时 action 请使用这些动作名：',
+          ...actionLines,
+        ].join('\n'),
+      );
+    }
+  }
 
   if (authorizedDirs.length > 0) {
     sections.push(['【授权目录】', ...authorizedDirs.map((dir) => `- ${dir}`)].join('\n'));

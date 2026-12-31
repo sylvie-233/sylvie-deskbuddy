@@ -11,6 +11,7 @@ import {
   DEFAULT_PERFORMANCE_POOL,
   DEFAULT_PERFORMANCE_TUNING,
   PerformancePool,
+  createActionCatalog,
   filterValidCandidates,
   filterValidTemplates,
   loadPerformanceConfig,
@@ -211,6 +212,37 @@ describe('validatePerformancePool / filterValidCandidates', () => {
     const noLineTemplate = { ...CAND, id: 'c-free', lineTemplateId: undefined };
     expect(filterValidCandidates([noLineTemplate], new Set(['tpl-1'])).candidates).toHaveLength(1);
     expect(filterValidCandidates(null as unknown as unknown[])).toEqual({ candidates: [], issues: [] });
+  });
+
+  it('支持动态动作集合：模型自定义动作默认被拒，传入 availableActions 后通过', () => {
+    const custom = { ...CAND, id: 'c-look', action: 'look_around' };
+    const rejected = validatePerformancePool([custom]);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.value?.candidates).toEqual([]);
+    expect(errorPaths(rejected.errors)).toEqual(['candidates[0].action']);
+    expect(rejected.errors[0]?.message).toContain('候选「c-look」的动作「look_around」不在可用动作目录中');
+
+    const accepted = validatePerformancePool([custom], { availableActions: ['look_around'] });
+    expect(accepted.ok).toBe(true);
+    expect(accepted.errors).toEqual([]);
+    expect(accepted.value?.candidates[0]?.action).toBe('look_around');
+
+    // 传入 ActionCatalog 时配置校验使用内置 + 模型动作并集
+    const catalog = createActionCatalog({
+      motions: [{ id: 'm-look', action: 'look_around' }],
+    } as never);
+    expect(
+      validatePerformancePool([custom, { ...CAND, id: 'c-builtin', action: 'wave' }], {
+        availableActions: catalog,
+      }).ok,
+    ).toBe(true);
+
+    // filterValidCandidates 第三参数透传动态动作集合
+    const filtered = filterValidCandidates([custom, { ...CAND, id: 'c-bad', action: 'bad action!' }], undefined, {
+      availableActions: ['look_around'],
+    });
+    expect(filtered.candidates.map((item) => item.id)).toEqual(['c-look']);
+    expect(errorPaths(filtered.issues)).toEqual(['candidates[1].action']);
   });
 });
 
@@ -820,6 +852,23 @@ describe('loadPerformanceConfig', () => {
     expect(templateEvents.size).toBe(8);
     // 默认池与默认台词可整体通过一致性校验（除无图集外不应有悬空引用）
     expect(validateAtlasAgainstConfig(createAtlas(), loaded.pool, loaded.templates).filter((i) => i.severity === 'error')).toEqual([]);
+  });
+
+  it('passes availableActions through to candidate validation in loadPerformanceConfig', () => {
+    const customPool = {
+      formatVersion: '1.0.0',
+      candidates: [{ ...CAND, id: 'c-look', action: 'look_around', lineTemplateId: undefined }],
+    };
+    const withoutOptions = loadPerformanceConfig({ pool: customPool });
+    expect(withoutOptions.errors.map((item) => item.path)).toContain('pool.candidates[0].action');
+    expect(withoutOptions.pool.candidates.some((item) => item.id === 'c-look')).toBe(false);
+
+    const withOptions = loadPerformanceConfig(
+      { pool: customPool },
+      { availableActions: ['look_around'] },
+    );
+    expect(withOptions.errors).toEqual([]);
+    expect(withOptions.pool.candidates.some((item) => item.id === 'c-look')).toBe(true);
   });
 
   it('treats explicitly passed defaults as exported config without errors', () => {

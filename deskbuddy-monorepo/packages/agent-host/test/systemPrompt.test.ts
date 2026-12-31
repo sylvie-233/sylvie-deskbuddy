@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createActionCatalog } from '@deskbuddy/core';
 import {
   DEFAULT_SYSTEM_RULES,
   buildMemorySection,
@@ -59,6 +60,30 @@ describe('buildSystemPrompt', () => {
     expect(DEFAULT_SYSTEM_RULES.includes('口语化')).toBe(true);
     expect(prompt).toContain(DEFAULT_SYSTEM_RULES);
     expect(prompt).not.toContain(TEST_API_KEY);
+  });
+
+  it('有角色模型时动态列出模型动作，无模型时不输出动作目录段', () => {
+    const builtinPrompt = buildSystemPrompt({
+      settings: createSettings(),
+      actionCatalog: createActionCatalog(),
+      now: NOW,
+    });
+    expect(builtinPrompt).not.toContain('【可用角色动作】');
+
+    const modelPrompt = buildSystemPrompt({
+      settings: createSettings(),
+      actionCatalog: createActionCatalog({
+        motions: [
+          { id: 'm-look', name: '四处张望', action: 'look_around' },
+          { id: 'm-wave', action: 'wave' },
+        ],
+      } as never),
+      now: NOW,
+    });
+    expect(modelPrompt).toContain('【可用角色动作】');
+    expect(modelPrompt).toContain('- look_around：四处张望');
+    expect(modelPrompt).toContain('- wave：挥手');
+    expect(modelPrompt).not.toContain('- dance：跳舞');
   });
 
   it('无授权目录时明确禁止访问本地文件', () => {

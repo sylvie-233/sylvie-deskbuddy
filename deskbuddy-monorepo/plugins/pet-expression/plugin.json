@@ -3,7 +3,9 @@
   "name": "角色表现建议",
   "version": "0.1.0",
   "description": "提交角色状态、情绪与动作建议，由宿主校验后驱动表现层",
-  "permissions": ["pet:expression"],
+  "permissions": [
+    "pet:expression"
+  ],
   "tools": [
     {
       "name": "set_pet_state",
@@ -13,25 +15,47 @@
         "properties": {
           "state": {
             "type": "string",
-            "enum": ["idle", "listening", "thinking", "searching", "success", "error", "waiting_confirm", "speaking"],
+            "enum": [
+              "idle",
+              "listening",
+              "thinking",
+              "searching",
+              "success",
+              "error",
+              "waiting_confirm",
+              "speaking"
+            ],
             "description": "角色外在状态"
           },
           "emotion": {
             "type": "string",
-            "enum": ["neutral", "calm", "happy", "excited", "thinking", "focused", "confused", "surprised", "shy", "annoyed", "sad"],
+            "enum": [
+              "neutral",
+              "calm",
+              "happy",
+              "excited",
+              "thinking",
+              "focused",
+              "confused",
+              "surprised",
+              "shy",
+              "annoyed",
+              "sad"
+            ],
             "description": "可选角色情绪"
           },
           "action": {
             "type": "string",
-            "enum": ["idle", "blink", "nod", "wave", "point", "search", "celebrate", "wait_confirm", "dance", "jump", "spin", "heart", "sleep", "stretch", "bow", "sing", "clap", "think", "shy", "angry", "cry", "eat", "salute", "sneeze", "pose", "backflip"],
-            "description": "可选角色动作：dance 跳舞、sing 唱歌、jump 跳跃、spin 转圈、heart 比心、wave 挥手、clap 拍手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉、shy 害羞、pose 摆造型、backflip 翻跟头、think 思考、cry 哭、angry 生气、eat 吃东西、salute 敬礼、sneeze 打喷嚏等"
+            "description": "可选角色动作：内置动作如 dance 跳舞、sing 唱歌、jump 跳跃、spin 转圈、heart 比心、wave 挥手、clap 拍手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉、shy 害羞、pose 摆造型、backflip 翻跟头、think 思考、cry 哭、angry 生气、eat 吃东西、salute 敬礼、sneeze 打喷嚏等；也支持当前角色模型 Motion 提供的自定义动作（见系统提示词中的可用角色动作目录）"
           },
           "intensity": {
             "type": "number",
             "description": "可选表现强度，范围 0~1；越界会被钳制到合法区间"
           }
         },
-        "required": ["state"],
+        "required": [
+          "state"
+        ],
         "additionalProperties": false
       }
     }

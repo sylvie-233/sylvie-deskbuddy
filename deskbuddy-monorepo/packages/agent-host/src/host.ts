@@ -5,7 +5,7 @@ import {
   createDefaultAppSettings,
   createId,
   isFiniteNumber,
-  isPetAction,
+  isActionName,
   isPetEmotion,
   isPetState,
   isPluginResult,
@@ -17,6 +17,7 @@ import {
   truncateHistory,
   validateToolArgs,
 } from '@deskbuddy/core';
+import { type ActionCatalog, createActionCatalog } from '@deskbuddy/core';
 import type { PerformanceCommandIntent, ValidationIssue } from '@deskbuddy/core';
 import type {
   ChatCompletionMessage,
@@ -81,6 +82,8 @@ export interface AgentHostOptions {
     }): Promise<string>;
     paths: PluginPaths;
   };
+  /** 当前动作目录（内置动作 + 角色模型 Motion 动作）；缺省仅内置动作 */
+  getActionCatalog?: () => ActionCatalog;
   onPetHint?: (hint: PetStateHint) => void;
   onConfirmRequest?: (request: ConfirmRequest) => void;
   /** 确认请求结算回调（用户决定 / 取消 / dispose / 重复 ID / onConfirmRequest 抛错） */
@@ -138,12 +141,16 @@ function isCancellationError(error: unknown, signal?: AbortSignal): boolean {
   return candidate.code === 'CHAT_CANCELLED';
 }
 
-function normalizePetStateHint(hint: unknown): PetStateHint | null {
+function normalizePetStateHint(hint: unknown, catalog?: ActionCatalog): PetStateHint | null {
   if (!isRecord(hint)) return null;
   if (!isPetState(hint.state)) return null;
   const safeHint: PetStateHint = { state: hint.state };
   if (isPetEmotion(hint.emotion)) safeHint.emotion = hint.emotion;
-  if (isPetAction(hint.action)) safeHint.action = hint.action;
+  if (catalog) {
+    if (typeof hint.action === 'string' && catalog.isPlayable(hint.action)) safeHint.action = hint.action;
+  } else if (isActionName(hint.action)) {
+    safeHint.action = hint.action;
+  }
   if (isFiniteNumber(hint.intensity)) {
     safeHint.intensity = Math.min(1, Math.max(0, hint.intensity));
   }
@@ -416,6 +423,7 @@ export class AgentHost {
       tools,
       now: startAt,
       privacyMode,
+      actionCatalog: this.getActionCatalog(),
     });
 
     await this.safeTrace(sessionId, {
@@ -1187,8 +1195,9 @@ export class AgentHost {
           }
           return this.options.services.summarize(input);
         },
+        isActionAvailable: (action) => this.getActionCatalog().isPlayable(action),
         suggestPetState: (hint) => {
-          const safeHint = normalizePetStateHint(hint);
+          const safeHint = normalizePetStateHint(hint, this.getActionCatalog());
           if (!safeHint) return;
           if (sessionId) {
             this.queueTrace(sessionId, {
@@ -1392,7 +1401,7 @@ export class AgentHost {
       return;
     }
     if (result.state) {
-      const hint = normalizePetStateHint(result.state);
+      const hint = normalizePetStateHint(result.state, this.getActionCatalog());
       if (!hint) return;
       const phase: PhaseEvent = {
         type: 'phase',
@@ -1729,7 +1738,7 @@ export class AgentHost {
       sanitized.error = error;
     }
     if (result.state) {
-      const hint = normalizePetStateHint(result.state);
+      const hint = normalizePetStateHint(result.state, this.getActionCatalog());
       if (hint) sanitized.state = hint;
     }
     return sanitized;
@@ -1883,6 +1892,16 @@ export class AgentHost {
         error: error instanceof Error ? error.name : typeof error,
       });
     }
+  }
+
+  private getActionCatalog(): ActionCatalog {
+    try {
+      const catalog = this.options.getActionCatalog?.();
+      if (catalog && typeof catalog.isPlayable === 'function') return catalog;
+    } catch {
+      // 目录提供方异常时回退内置动作集合
+    }
+    return createActionCatalog();
   }
 
   private safeOnPetHint(hint: PetStateHint): void {

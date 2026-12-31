@@ -7,11 +7,11 @@ import type {
   PerformanceEvent,
   PerformanceScript,
   PerformanceTuning,
-  PetAction,
   PetEmotion,
   PetStateHint,
 } from '@deskbuddy/types';
 import { DEFAULT_BEATS, PERFORMANCE_EVENT_PRIORITY, mergePerformanceTuning } from './constants';
+import { type ActionCatalog, resolveAvailableActionSet } from './actionCatalog';
 import { isFiniteNumber, isPerformanceEvent, isRecord } from './guards';
 import type { AssetFallback } from './assetFallback';
 import { type LineBank, renderLineTemplate } from './lineBank';
@@ -73,7 +73,7 @@ export interface DirectorDecision {
  */
 export interface DirectedPerformanceScript extends PerformanceScript {
   candidateId: string;
-  action: PetAction;
+  action: string;
   emotion: PetEmotion;
   effects: string[];
   actionKey: string;
@@ -94,6 +94,8 @@ export interface DirectorConfigPatch {
   lineBank?: LineBank;
   fallback?: AssetFallback;
   tuning?: Partial<PerformanceTuning>;
+  /** 可用动作集合；缺省保持当前集合（初始为内置 26 动作） */
+  availableActions?: Iterable<string> | ActionCatalog | null;
 }
 
 /** 导演构造参数 */
@@ -102,6 +104,8 @@ export interface PerformanceDirectorOptions {
   lineBank: LineBank;
   fallback?: AssetFallback;
   tuning?: Partial<PerformanceTuning>;
+  /** 可用动作集合；缺省为内置 26 动作。候选 action 不在集合内时跳过（回退 idle） */
+  availableActions?: Iterable<string> | ActionCatalog | null;
   now?: () => number;
   random?: () => number;
   resolveAssetKeys?: (candidate: PerformanceCandidate, mood: MoodLabel) => ResolvedAssetKeys | null;
@@ -179,6 +183,7 @@ export class PerformanceDirector {
   private readonly randomFn: () => number;
   private readonly randomProvided: boolean;
   private readonly resolveAssetKeysFn?: PerformanceDirectorOptions['resolveAssetKeys'];
+  private availableActions: Set<string>;
 
   private script: DirectedPerformanceScript | null = null;
   private scriptStartedAt: number | null = null;
@@ -199,6 +204,7 @@ export class PerformanceDirector {
     this.randomFn = options.random ?? (() => Math.random());
     this.randomProvided = typeof options.random === 'function';
     this.resolveAssetKeysFn = options.resolveAssetKeys;
+    this.availableActions = resolveAvailableActionSet(options.availableActions);
 
     // 若构造时显式传入了冷却相关参数，则按合并后的 tuning 重建池以生效
     if (hasCooldownTuning(options.tuning) && isUsablePool(options.pool)) {
@@ -370,6 +376,9 @@ export class PerformanceDirector {
     if ('fallback' in patch) {
       this.fallback = patch.fallback ?? null;
     }
+    if ('availableActions' in patch) {
+      this.availableActions = resolveAvailableActionSet(patch.availableActions);
+    }
   }
 
   /**
@@ -520,6 +529,7 @@ export class PerformanceDirector {
 
   private resolveKeys(candidate: PerformanceCandidate, mood: MoodLabel): ResolvedAssetKeys | null {
     if (!candidate) return null;
+    if (!this.availableActions.has(candidate.action)) return null;
     try {
       if (this.resolveAssetKeysFn) {
         const keys = this.resolveAssetKeysFn(candidate, mood);

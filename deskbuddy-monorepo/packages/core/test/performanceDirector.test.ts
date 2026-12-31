@@ -17,6 +17,7 @@ import {
   PERFORMANCE_PRIORITY,
   PerformanceDirector,
   PerformancePool,
+  createActionCatalog,
   type DirectorDecision,
   type DirectorRequest,
   type DirectedPerformanceScript,
@@ -910,6 +911,87 @@ describe('PerformanceDirector - cancel, fallback and assets', () => {
     expect(throwingDecision.accepted).toBe(true);
     expect(scriptOf(throwingDecision).fallback).toBe(true);
     expect(scriptOf(throwingDecision).candidateId).toBe('fallback-receive');
+  });
+});
+
+describe('PerformanceDirector - 动态可用动作集合', () => {
+  const LOOK_CAND: PerformanceCandidate = {
+    ...RECEIVE_CAND,
+    id: 'look-1',
+    action: 'look_around',
+    effects: [],
+    cooldownKey: 'k-look',
+  };
+
+  it('只接受 availableActions 内的动作，其余候选被跳过并走回退脚本', () => {
+    const fallback = AssetFallback.forKeys([
+      'action:neutral:nod',
+      'action:neutral:look_around',
+      'emotion:neutral:happy',
+    ]);
+    const lookPool = new PerformancePool([LOOK_CAND]);
+    const lookCase = setup({ pool: lookPool, fallback, availableActions: ['look_around'] });
+    const script = scriptOf(lookCase.director.request(makeReq('receive'), 1000));
+    expect(script.fallback).toBe(false);
+    expect(script.candidateId).toBe('look-1');
+    expect(script.action).toBe('look_around');
+    expect(historyIds(lookPool)).toEqual(['look-1']);
+
+    // nod 候选因动作不在可用集合而被跳过；池中无其它候选 → 回退脚本
+    const nodPool = new PerformancePool([RECEIVE_CAND]);
+    const nodCase = setup({ pool: nodPool, fallback, availableActions: ['look_around'] });
+    const fallbackDecision = nodCase.director.request(makeReq('receive'), 1000);
+    expect(scriptOf(fallbackDecision).candidateId).toBe('fallback-receive');
+    expect(nodPool.history).toEqual([]);
+  });
+
+  it('接受 ActionCatalog 作为依赖：无模型用内置动作，有模型仅用模型动作', () => {
+    const fallback = AssetFallback.forKeys([
+      'action:neutral:nod',
+      'action:neutral:look_around',
+      'emotion:neutral:happy',
+    ]);
+    const noModel = setup({
+      pool: new PerformancePool([RECEIVE_CAND, LOOK_CAND]),
+      fallback,
+      availableActions: createActionCatalog(),
+    });
+    const builtinScript = scriptOf(noModel.director.request(makeReq('receive'), 1000));
+    expect(builtinScript.candidateId).toBe('receive-1');
+    expect(builtinScript.action).toBe('nod');
+
+    const catalog = createActionCatalog({
+      motions: [{ id: 'm-look', action: 'look_around' }],
+    } as never);
+    const withModel = setup({
+      pool: new PerformancePool([RECEIVE_CAND, LOOK_CAND]),
+      fallback,
+      availableActions: catalog,
+    });
+    const modelScript = scriptOf(withModel.director.request(makeReq('receive'), 1000));
+    expect(modelScript.candidateId).toBe('look-1');
+    expect(modelScript.action).toBe('look_around');
+  });
+
+  it('updateConfig 可切换 availableActions 并立即影响后续候选筛选', () => {
+    const fallback = AssetFallback.forKeys([
+      'action:neutral:nod',
+      'action:neutral:look_around',
+      'emotion:neutral:happy',
+    ]);
+    const pool = new PerformancePool([RECEIVE_CAND, LOOK_CAND]);
+    const { director } = setup({ pool, fallback, availableActions: ['look_around'] });
+
+    director.updateConfig({ availableActions: ['nod'] });
+    const nodScript = scriptOf(director.request(makeReq('receive'), 1000));
+    expect(nodScript.candidateId).toBe('receive-1');
+    expect(nodScript.action).toBe('nod');
+
+    director.cancel(1100);
+    director.updateConfig({ availableActions: null });
+    // 重置回默认内置动作集合后 nod 仍可播
+    const afterReset = scriptOf(director.request(makeReq('receive'), 1200));
+    expect(afterReset.candidateId).toBe('receive-1');
   });
 });
 

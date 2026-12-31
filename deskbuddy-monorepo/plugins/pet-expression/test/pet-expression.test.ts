@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  PET_ACTIONS,
   PET_EMOTIONS,
   PET_STATES,
   createAppError,
@@ -76,7 +75,7 @@ describe('pet-expression plugin manifest', () => {
     expect(petExpressionPlugin.manifest.tools).toHaveLength(1);
   });
 
-  it('declares set_pet_state schema with enums, required state and closed object', () => {
+  it('declares set_pet_state schema with state/emotion enums, open string action, required state and closed object', () => {
     expect(petExpressionPlugin.manifest.tools[0]?.name).toBe('set_pet_state');
     const schema = petExpressionPlugin.manifest.tools[0]?.parameters;
     expect(schema?.type).toBe('object');
@@ -91,7 +90,9 @@ describe('pet-expression plugin manifest', () => {
     expect(schema?.properties?.state?.type).toBe('string');
     expect(schema?.properties?.state?.enum).toEqual([...PET_STATES]);
     expect(schema?.properties?.emotion?.enum).toEqual([...PET_EMOTIONS]);
-    expect(schema?.properties?.action?.enum).toEqual([...PET_ACTIONS]);
+    expect(schema?.properties?.action?.type).toBe('string');
+    expect(schema?.properties?.action?.enum).toBeUndefined();
+    expect(schema?.properties?.action?.description).toContain('自定义动作');
     expect(schema?.properties?.intensity?.type).toBe('number');
   });
 });
@@ -165,7 +166,7 @@ describe('set_pet_state', () => {
       {},
       { state: 'idle', emotion: 'angry' },
       { state: 'idle', emotion: 5 },
-      { state: 'idle', action: 'fly' },
+      { state: 'idle', action: 'bad action!' },
       { state: 'idle', action: null },
       { state: 'idle', intensity: '0.5' },
       { state: 'idle', intensity: Number.NaN },
@@ -183,6 +184,31 @@ describe('set_pet_state', () => {
       expect(result.data).toBeNull();
       expect(suggestPetState).not.toHaveBeenCalled();
     }
+  });
+
+  it('accepts custom model actions and validates them through isActionAvailable', async () => {
+    const suggestPetState = vi.fn<(hint: PetStateHint) => void>();
+    const services = makeServices(suggestPetState);
+    services.isActionAvailable = (action) => action === 'look_around';
+    const ctx = makeContext({ services });
+
+    const ok = await petExpressionPlugin.execute(
+      'set_pet_state',
+      { state: 'idle', action: 'look_around' },
+      ctx,
+    );
+    expect(ok.ok).toBe(true);
+    expect(suggestPetState).toHaveBeenCalledWith({ state: 'idle', action: 'look_around' });
+
+    const rejected = await petExpressionPlugin.execute(
+      'set_pet_state',
+      { state: 'idle', action: 'fly' },
+      ctx,
+    );
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error?.code).toBe('PLUGIN_PARAM_INVALID');
+    expect(rejected.error?.message).toContain('未知角色动作：fly');
+    expect(suggestPetState).toHaveBeenCalledTimes(1);
   });
 
   it('rejects non-object arguments', async () => {

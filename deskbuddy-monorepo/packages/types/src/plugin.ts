@@ -141,6 +141,8 @@ export interface PluginHostServices {
     signal?: AbortSignal;
   }): Promise<string>;
   suggestPetState(hint: PetStateHint): void;
+  /** 当前动作目录是否包含指定动作（含内置动作与模型自定义动作）；缺省时插件仅做格式校验 */
+  isActionAvailable?(action: string): boolean;
   confirm(request: Omit<ConfirmRequest, 'id' | 'pluginId' | 'pluginName'>): Promise<ConfirmDecision>;
   memory: MemoryPort;
   paths: PluginPaths;

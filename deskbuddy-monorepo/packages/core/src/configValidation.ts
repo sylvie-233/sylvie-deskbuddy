@@ -19,6 +19,11 @@ import type {
   PetEmotion,
 } from '@deskbuddy/types';
 import { CONFIG_FORMAT_VERSION, mergePerformanceTuning } from './constants';
+import {
+  type ActionCatalog,
+  isActionName,
+  resolveAvailableActionSet,
+} from './actionCatalog';
 import { DEFAULT_LINE_TEMPLATES } from './defaults/lines';
 import { DEFAULT_PERFORMANCE_POOL } from './defaults/pool';
 import {
@@ -79,7 +84,25 @@ interface CandidateFieldResult {
   issues: ValidationIssue[];
 }
 
-function validateCandidateFields(raw: unknown, path: string): CandidateFieldResult {
+export interface CandidateValidationOptions {
+  /** 可用动作集合；缺省为内置 26 动作。可传 ActionCatalog（使用其并集 actions）或可迭代动作名 */
+  availableActions?: Iterable<string> | ActionCatalog | null;
+}
+
+function resolveCandidateActionSet(options?: CandidateValidationOptions): Set<string> {
+  const input = options?.availableActions;
+  if (input && typeof input === 'object' && 'entries' in input && 'actions' in input) {
+    // 配置校验使用宽松并集（内置 + 模型动作），候选是否实际可播由演出导演再筛选
+    return new Set((input as ActionCatalog).actions);
+  }
+  return resolveAvailableActionSet(input);
+}
+
+function validateCandidateFields(
+  raw: unknown,
+  path: string,
+  allowedActions: ReadonlySet<string>,
+): CandidateFieldResult {
   const issues: ValidationIssue[] = [];
   if (!isRecord(raw)) {
     issues.push(issue(path, '候选必须是对象'));
@@ -101,8 +124,13 @@ function validateCandidateFields(raw: unknown, path: string): CandidateFieldResu
   }
 
   const action = raw.action;
-  if (!isPetAction(action)) {
-    fail('action', `action 不是合法的角色动作：${String(action)}`);
+  if (!isActionName(action)) {
+    fail('action', `action 不是合法的动作名：${String(action)}`);
+  } else if (!allowedActions.has(action)) {
+    fail(
+      'action',
+      `候选${id ? `「${id}」` : ''}的动作「${action}」不在可用动作目录中`,
+    );
   }
 
   const emotion = raw.emotion;
@@ -184,7 +212,7 @@ function validateCandidateFields(raw: unknown, path: string): CandidateFieldResu
   const candidate: PerformanceCandidate = {
     id,
     event: event as PerformanceEvent,
-    action: action as PetAction,
+    action: action as string,
     emotion: emotion as PetEmotion,
     durationMs,
     weight,
@@ -204,9 +232,12 @@ export interface FilterValidCandidatesResult {
   issues: ValidationIssue[];
 }
 
+export type FilterValidCandidatesOptions = CandidateValidationOptions;
+
 /**
  * 逐项校验候选并过滤非法项：
  * - 必填字段/枚举/数值/布尔校验；
+ * - action 必须是合法动作标识且位于可用动作集合内（缺省为内置 26 动作）；
  * - 重复 id 仅保留第一条；
  * - 若提供 templateIds，则 lineTemplateId 指向不存在模板的候选视为悬空引用并跳过。
  * 返回的问题路径形如 "candidates[2].event"（未带 pool. 前缀）。
@@ -214,15 +245,17 @@ export interface FilterValidCandidatesResult {
 export function filterValidCandidates(
   rawCandidates: unknown[],
   templateIds?: ReadonlySet<string>,
+  options: FilterValidCandidatesOptions = {},
 ): FilterValidCandidatesResult {
   const candidates: PerformanceCandidate[] = [];
   const issues: ValidationIssue[] = [];
   if (!Array.isArray(rawCandidates)) return { candidates, issues };
 
+  const allowedActions = resolveCandidateActionSet(options);
   const seenIds = new Set<string>();
   rawCandidates.forEach((raw, index) => {
     const path = `candidates[${index}]`;
-    const result = validateCandidateFields(raw, path);
+    const result = validateCandidateFields(raw, path, allowedActions);
     issues.push(...result.issues);
     const candidate = result.candidate;
     if (!candidate) return;
@@ -268,7 +301,10 @@ function parsePoolEnvelope(
  * 校验演出候选池：接受 PerformancePoolFile / PerformancePool 包装对象或裸候选数组。
  * 未知/非法候选会被报告并跳过；formatVersion 若存在必须以 "1." 开头。
  */
-export function validatePerformancePool(raw: unknown): ValidationResult<PerformancePoolData> {
+export function validatePerformancePool(
+  raw: unknown,
+  options: FilterValidCandidatesOptions = {},
+): ValidationResult<PerformancePoolData> {
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
 
@@ -286,7 +322,7 @@ export function validatePerformancePool(raw: unknown): ValidationResult<Performa
     errors.push(issue('formatVersion', `不支持的格式版本：${String((raw as Record<string, unknown>).formatVersion)}`));
   }
 
-  const filtered = filterValidCandidates(envelope.candidates);
+  const filtered = filterValidCandidates(envelope.candidates, undefined, options);
   for (const item of filtered.issues) {
     if (item.severity === 'error') errors.push(item);
     else warnings.push(item);
@@ -1108,6 +1144,8 @@ export interface LoadPerformanceConfigOptions {
     templates?: LineTemplate[];
     tuning?: Partial<PerformanceTuning>;
   };
+  /** 可用动作集合；缺省为内置 26 动作（保持旧配置兼容） */
+  availableActions?: Iterable<string> | ActionCatalog | null;
 }
 
 export interface LoadedPerformanceConfig {
@@ -1260,7 +1298,9 @@ export function loadPerformanceConfig(
         candidates = defaultCandidates;
         usedDefaultsPool = true;
       } else {
-        const filtered = filterValidCandidates(envelope.candidates, templateIds);
+        const filtered = filterValidCandidates(envelope.candidates, templateIds, {
+          ...(options.availableActions !== undefined ? { availableActions: options.availableActions } : {}),
+        });
         errors.push(...prefixIssues('pool', filtered.issues.filter((item) => item.severity === 'error')));
         warnings.push(...prefixIssues('pool', filtered.issues.filter((item) => item.severity === 'warning')));
         if (filtered.candidates.length === 0) {

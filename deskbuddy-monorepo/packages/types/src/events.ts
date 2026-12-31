@@ -1,5 +1,5 @@
 import type { AffinityLevel, BondState, MoodLabel, MoodState, PerformanceEvent, PerformanceScript } from './mood';
-import type { PetAction, PetEmotion, PetState } from './pet';
+import type { PetEmotion, PetState } from './pet';
 
 export type BubbleKind = 'line' | 'process' | 'confirm' | 'error' | 'system';
 
@@ -18,7 +18,8 @@ export interface BubbleMessage {
 export interface PetStateChangePayload {
   state: PetState;
   emotion?: PetEmotion;
-  action?: PetAction;
+  /** 角色动作名：内置动作或角色模型 Motion 的自定义 action */
+  action?: string;
   intensity?: number;
   source?: string;
 }
@@ -71,7 +72,8 @@ export interface PetSpeakingPayload {
 
 /** 直接演出指令：不经过演出导演，立即播放指定动作/情绪/特效（用于点击回应、待机小动作与表演指令） */
 export interface PetPerformPayload {
-  action: PetAction;
+  /** 动作名：内置动作或角色模型 Motion 的自定义 action */
+  action: string;
   emotion?: PetEmotion;
   effect?: string;
   intensity?: number;

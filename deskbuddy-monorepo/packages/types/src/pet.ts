@@ -57,7 +57,8 @@ export type PetAction =
 export interface PetStateHint {
   state: PetState;
   emotion?: PetEmotion;
-  action?: PetAction;
+  /** 角色动作名：内置动作或角色模型 Motion 的自定义 action */
+  action?: string;
   intensity?: number;
 }
 
@@ -66,7 +67,8 @@ export interface PhaseSignal {
   state: PetState;
   event?: PerformanceEvent;
   emotion?: PetEmotion;
-  action?: PetAction;
+  /** 角色动作名：内置动作或角色模型 Motion 的自定义 action */
+  action?: string;
   intensity?: number;
   /** 供台词模板填充的变量 */
   vars?: Record<string, string>;

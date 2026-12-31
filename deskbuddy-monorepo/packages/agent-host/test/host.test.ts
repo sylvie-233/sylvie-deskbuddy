@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BuddyError } from '@deskbuddy/core';
+import { BuddyError, createActionCatalog } from '@deskbuddy/core';
 import type { LlmStreamEvent } from '@deskbuddy/llm';
 import type {
   AppSettings,
@@ -115,6 +115,56 @@ describe('AgentHost.chat', () => {
     expect(emptyMessageError.error.message).toBe('消息内容不能为空');
     expect(emptyMessageError.sessionId).toBe('ok');
     expect(await harness.storage.storage.getSession('ok')).toBeNull();
+  });
+
+  it('按动作目录校验工具动作与阶段动作，并在系统提示词中列出模型动作', async () => {
+    const available: boolean[] = [];
+    const execute = vi.fn(
+      async (toolName: string, _args: unknown, context: PluginContext): Promise<PluginResult> => {
+        available.push(
+          context.services.isActionAvailable?.('look_around') ?? false,
+          context.services.isActionAvailable?.('wave') ?? false,
+        );
+        context.services.suggestPetState({ state: 'success', action: 'wave' });
+        context.services.suggestPetState({ state: 'success', action: 'look_around' });
+        return {
+          ok: true,
+          tool: toolName,
+          data: null,
+          message: '好',
+          // wave 不在模型动作集合中，应被宿主剔除
+          state: { state: 'success', action: 'wave', emotion: 'happy' },
+        };
+      },
+    );
+
+    const harness = await createHarness({
+      actionCatalog: createActionCatalog({
+        motions: [{ id: 'm-look', name: '四处张望', action: 'look_around' }],
+      } as never),
+      handlers: [
+        scriptEvents(toolCallEvents([{ id: 'call_1', name: 'echo', args: { text: '看看' } }])),
+        scriptEvents(textEvents('看完啦')),
+      ],
+      plugins: [makePlugin({ id: 'echo', tools: [toolCallTool('echo', ['text'])], execute })],
+    });
+
+    await harness.host.chat({ sessionId: 'catalog-session', message: '四处看看' }, harness.emit);
+
+    expect(available).toEqual([true, false]);
+    // suggestPetState：wave 被过滤，look_around 透传
+    expect(harness.petHints).toContainEqual({ state: 'success', action: 'look_around' });
+    expect(harness.petHints.some((hint) => hint.action === 'wave')).toBe(false);
+    // 工具结果的 state 中 wave 被剔除，phase 只携带 emotion
+    const phases = eventsOfType(harness.events, 'phase');
+    const resultPhase = phases.find(
+      (phase) => phase.state === 'success' && phase.emotion === 'happy',
+    );
+    expect(resultPhase?.action).toBeUndefined();
+    expect(resultPhase?.event).toBe('success');
+    const firstPrompt = harness.llm.requests[0]?.messages.find((message) => message.role === 'system');
+    expect(firstPrompt?.content).toContain('【可用角色动作】');
+    expect(firstPrompt?.content).toContain('- look_around：四处张望');
   });
 
   it('执行工具调用、传递宿主服务并记录轨迹与调用日志', async () => {
