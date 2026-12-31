@@ -62,7 +62,7 @@ export interface ModelStageProps {
 }
 
 interface InteractionState {
-  kind: 'pan' | 'vertices' | 'deformer' | 'rubber';
+  kind: 'pan' | 'vertices' | 'deformer' | 'rubber' | 'vertexBox';
   lastX: number;
   lastY: number;
   startModelX: number;
@@ -290,6 +290,18 @@ export default function ModelStage({
     return result;
   }, [document.artMeshes, layersMeta]);
 
+  const lockedMeshIds = useMemo(() => {
+    const lockedImages = new Set<string>();
+    for (const [name, meta] of Object.entries(layersMeta)) {
+      if (meta?.locked) lockedImages.add(name);
+    }
+    const result = new Set<string>();
+    for (const mesh of document.artMeshes) {
+      if (lockedImages.has(mesh.image)) result.add(mesh.id);
+    }
+    return result;
+  }, [document.artMeshes, layersMeta]);
+
   const selectedMeshId = selection.kind === 'mesh' ? selection.id : null;
   const selectedDeformerId = selection.kind === 'deformer' ? selection.id : null;
 
@@ -312,6 +324,7 @@ export default function ModelStage({
     previewExpressionId,
     tool,
     hiddenMeshIds,
+    lockedMeshIds,
     callbacks: {
       onBeginEdit,
       onCreateWarp,
@@ -339,6 +352,7 @@ export default function ModelStage({
     previewExpressionId,
     tool,
     hiddenMeshIds,
+    lockedMeshIds,
     callbacks: {
       onBeginEdit,
       onCreateWarp,
@@ -554,11 +568,14 @@ export default function ModelStage({
         selectedVertices: state.selectedVertices,
         hiddenMeshIds: Array.from(state.hiddenMeshIds),
         rubberRect:
-          interaction?.kind === 'rubber' && interaction.rubberRect
+          (interaction?.kind === 'rubber' || interaction?.kind === 'vertexBox') &&
+          interaction.rubberRect
             ? interaction.rubberRect
             : null,
         pivotPreview:
-          interaction?.kind === 'rubber' ? null : pivotPreviewRef.current,
+          interaction?.kind === 'rubber' || interaction?.kind === 'vertexBox'
+            ? null
+            : pivotPreviewRef.current,
       });
     };
     rafId = requestAnimationFrame(tick);
@@ -714,7 +731,13 @@ export default function ModelStage({
           point.sy,
           state.hiddenMeshIds,
         );
-        if (meshId) state.callbacks.onAddVertex?.(meshId, modelPoint.x, modelPoint.y);
+        if (meshId) {
+          if (state.lockedMeshIds.has(meshId)) {
+            useCharacterUiStore.getState().setStatusMessage('图层已锁定，无法新增顶点');
+          } else {
+            state.callbacks.onAddVertex?.(meshId, modelPoint.x, modelPoint.y);
+          }
+        }
       }
       return;
     }
@@ -747,8 +770,8 @@ export default function ModelStage({
       }
     }
 
-    // 2) ArtMesh 顶点 / 命中网格
-    if (state.selectedMeshId) {
+    // 2) ArtMesh 顶点 / 命中网格（锁定图层不可编辑顶点）
+    if (state.selectedMeshId && !state.lockedMeshIds.has(state.selectedMeshId)) {
       const vertexIndex = findNearestVertex(
         frame.compiled,
         frame.pose,
@@ -787,6 +810,25 @@ export default function ModelStage({
       }
     }
 
+    // 3) Shift + 拖拽框选当前网格顶点
+    if (
+      event.shiftKey &&
+      state.selectedMeshId &&
+      state.tool === 'select' &&
+      !state.lockedMeshIds.has(state.selectedMeshId)
+    ) {
+      interactionRef.current = {
+        kind: 'vertexBox',
+        lastX: event.clientX,
+        lastY: event.clientY,
+        startModelX: modelPoint.x,
+        startModelY: modelPoint.y,
+        meshId: state.selectedMeshId,
+        rubberRect: { x: modelPoint.x, y: modelPoint.y, width: 0, height: 0 },
+      };
+      return;
+    }
+
     const hitMeshId = findMeshAtPoint(
       frame.compiled,
       frame.pose,
@@ -801,14 +843,16 @@ export default function ModelStage({
         useCharacterUiStore.getState().setSelectedVertices([]);
         useCharacterUiStore.getState().setActiveKeyform(null);
       }
-      const vertexIndex = findNearestVertex(
-        frame.compiled,
-        frame.pose,
-        transform,
-        hitMeshId,
-        point.sx,
-        point.sy,
-      );
+      const vertexIndex = state.lockedMeshIds.has(hitMeshId)
+        ? null
+        : findNearestVertex(
+            frame.compiled,
+            frame.pose,
+            transform,
+            hitMeshId,
+            point.sx,
+            point.sy,
+          );
       if (vertexIndex !== null) {
         useCharacterUiStore.getState().setSelectedVertices([vertexIndex]);
         const compiledIndex = frame.compiled.meshes.findIndex(
@@ -867,7 +911,7 @@ export default function ModelStage({
       return;
     }
 
-    if (interaction.kind === 'rubber') {
+    if (interaction.kind === 'rubber' || interaction.kind === 'vertexBox') {
       interaction.rubberRect = normalizeBounds(
         interaction.startModelX,
         interaction.startModelY,
@@ -915,6 +959,45 @@ export default function ModelStage({
       canvas.releasePointerCapture(event.pointerId);
     }
     const state = stateRef.current;
+    if (interaction.kind === 'vertexBox') {
+      const rect = interaction.rubberRect;
+      const frame = frameRef.current;
+      const ui = useCharacterUiStore.getState();
+      if (rect && frame && interaction.meshId) {
+        const compiledIndex = frame.compiled.meshes.findIndex(
+          (item) => item.mesh.id === interaction.meshId,
+        );
+        const vertices =
+          compiledIndex >= 0 ? frame.pose.meshVertices[compiledIndex] : undefined;
+        const hits: number[] = [];
+        if (vertices) {
+          const count = Math.floor(vertices.length / 2);
+          for (let index = 0; index < count; index += 1) {
+            const vx = vertices[index * 2] ?? 0;
+            const vy = vertices[index * 2 + 1] ?? 0;
+            if (
+              vx >= rect.x &&
+              vx <= rect.x + rect.width &&
+              vy >= rect.y &&
+              vy <= rect.y + rect.height
+            ) {
+              hits.push(index);
+            }
+          }
+        }
+        const isClick = rect.width < 2 && rect.height < 2;
+        if (isClick) {
+          if (!event.shiftKey) ui.setSelectedVertices([]);
+        } else if (event.shiftKey) {
+          const merged = new Set<number>([...ui.selectedVertices, ...hits]);
+          ui.setSelectedVertices(Array.from(merged).sort((a, b) => a - b));
+        } else {
+          ui.setSelectedVertices(hits);
+        }
+      }
+      interactionRef.current = null;
+      return;
+    }
     if (interaction.kind === 'rubber') {
       const rect = interaction.rubberRect;
       if (rect && rect.width >= MIN_WARP_SIZE && rect.height >= MIN_WARP_SIZE) {
@@ -980,7 +1063,7 @@ export default function ModelStage({
       {document.artMeshes.length === 0 && !rendererError ? (
         <div className="char-stage__hint">
           <strong>角色模型预览</strong>
-          <span>导入分层 PNG，创建 ArtMesh 后即可在此查看变形效果</span>
+          <span>导入分层图片自动生成 ArtMesh；选中网格后可拖拽顶点、加顶点，Shift+拖拽框选</span>
         </div>
       ) : null}
       <div className="char-stage__toolbar" aria-label="舞台视图">

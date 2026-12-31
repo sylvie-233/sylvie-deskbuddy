@@ -179,6 +179,7 @@ export {
   validateCharacterModelProject,
 } from './character/projectModel';
 export type {
+  AutoMeshSettings as ProjectAutoMeshSettings,
   CharacterLayerMeta,
   CharacterModelProject,
   CharacterModelProjectStats,
@@ -186,6 +187,53 @@ export type {
   CharacterProjectImage,
   ParseCharacterModelProjectResult,
 } from './character/projectModel';
+
+export {
+  DEFAULT_AUTO_MESH_SETTINGS,
+  addLayerWithAutoMesh,
+  addVertexToMesh,
+  autoGridVertexCount,
+  barycentricInTriangle,
+  computeDefaultPlacement,
+  createUniqueModelId,
+  deleteArtMesh,
+  deleteLayer,
+  deleteVerticesFromMesh,
+  deriveAutoGridCells,
+  duplicateArtMesh,
+  expandPixelBounds,
+  extractAlphaBounds,
+  findDefaultKeyformIndex,
+  findLayerDataUrl,
+  generateAutoMesh,
+  getLayerDrawOrder,
+  getLockedMeshIds,
+  meshVertexBounds,
+  moveLayerInDrawOrder,
+  moveMeshVertices,
+  pixelBoundsToModelRect,
+  regenerateAutoMesh,
+  renameLayer,
+  sanitizeModelId,
+  triangleDoubleArea,
+  updateLayerMeta,
+  validateMeshTopology,
+} from './character/meshOps';
+export type {
+  AddVertexResult,
+  AutoMeshBuildInput,
+  AutoMeshResult,
+  AutoMeshSettings,
+  DeleteLayerResult,
+  DeleteVerticesResult,
+  LayerImportInput,
+  MeshOpResult,
+  MeshTopologyIssue,
+  ModelRect,
+  MoveVerticesOptions,
+  PixelBounds,
+  RenameLayerResult,
+} from './character/meshOps';
 
 export { buildAtlasDocument, packFrames } from './atlas';
 export type {

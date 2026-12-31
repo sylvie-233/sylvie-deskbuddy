@@ -32,16 +32,28 @@ export interface CharacterProjectImage {
   height: number;
 }
 
-/** 编辑器图层元数据（不进入 model.json） */
+/** 自动网格参数（编辑器元数据，不进入 model.json） */
+export interface AutoMeshSettings {
+  /** alpha 阈值：alpha 严格大于该值计入内容 */
+  threshold?: number;
+  /** 有效内容四周外扩像素 */
+  margin?: number;
+  /** 期望网格列数/行数（单元格数）；缺省按像素尺寸自动估算 */
+  cols?: number;
+  rows?: number;
+}
+
+/** 编辑器图层元数据（不进入 model.json；按图层图片 name 索引） */
 export interface CharacterLayerMeta {
   hidden?: boolean;
   locked?: boolean;
+  autoMesh?: AutoMeshSettings;
 }
 
 export interface CharacterModelProject {
   document: CharacterModelDocument;
   images: CharacterProjectImage[];
-  /** 编辑器元数据：按 artMesh id 记录图层隐藏/锁定 */
+  /** 编辑器元数据：按图层图片 name 记录隐藏/锁定与自动网格参数 */
   meta: {
     layers: Record<string, CharacterLayerMeta>;
   };
@@ -215,6 +227,22 @@ function readLayerMeta(raw: unknown): Record<string, CharacterLayerMeta> {
     const meta: CharacterLayerMeta = {};
     if (entry.hidden === true) meta.hidden = true;
     if (entry.locked === true) meta.locked = true;
+    if (isRecord(entry.autoMesh)) {
+      const autoMesh: AutoMeshSettings = {};
+      const threshold = entry.autoMesh.threshold;
+      if (typeof threshold === 'number' && Number.isFinite(threshold)) {
+        autoMesh.threshold = Math.min(254, Math.max(0, threshold));
+      }
+      const margin = entry.autoMesh.margin;
+      if (typeof margin === 'number' && Number.isFinite(margin)) {
+        autoMesh.margin = Math.min(256, Math.max(0, Math.round(margin)));
+      }
+      const cols = entry.autoMesh.cols;
+      if (typeof cols === 'number' && Number.isInteger(cols) && cols > 0) autoMesh.cols = cols;
+      const rows = entry.autoMesh.rows;
+      if (typeof rows === 'number' && Number.isInteger(rows) && rows > 0) autoMesh.rows = rows;
+      if (Object.keys(autoMesh).length > 0) meta.autoMesh = autoMesh;
+    }
     if (Object.keys(meta).length > 0) layers[meshId] = meta;
   }
   return layers;

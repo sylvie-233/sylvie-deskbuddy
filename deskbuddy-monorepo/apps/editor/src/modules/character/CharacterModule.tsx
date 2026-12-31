@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo } from 'react';
 import {
-  estimateDataUrlBytes,
-  formatImageBytesLabel,
+  addVertexToMesh,
   getModelActionNames,
+  moveMeshVertices,
   summarizeCharacterModel,
   validateCharacterModelProject,
 } from '../../lib';
@@ -12,9 +12,12 @@ import { useCharacterUiStore } from '../../store/characterUiStore';
 import { CHARACTER_SECTIONS } from '../../store/characterUiStore';
 import type { CharacterSection } from '../../store/characterUiStore';
 import { useEditorStore } from '../../store/editorStore';
+import LayerPanel from './panels/LayerPanel';
+import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
 import ParameterSliders from './panels/ParameterSliders';
-import ModelStage from './stage/ModelStage';
+import { deleteSelectedMeshVertices } from './meshActions';
+import ModelStage, { type StageVertexMove } from './stage/ModelStage';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -29,7 +32,6 @@ function formatDuration(durationMs: number): string {
 /** 左侧分区面板：图层 / 变形器 / 参数 / 动作 / 表情 / 物理 / 导出概览 */
 function SectionSidebar({ section }: { section: CharacterSection }) {
   const project = useEditorStore((state) => state.project);
-  const updateProject = useEditorStore((state) => state.updateProject);
   const selection = useEditorStore((state) => state.selection);
   const select = useEditorStore((state) => state.select);
   const model = project.characterModel;
@@ -43,100 +45,7 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   const setSection = useCharacterUiStore((state) => state.setSection);
 
   if (section === 'model') {
-    return (
-      <div className="char-sidebar">
-        <div className="char-card">
-          <div className="char-card__head">
-            <h3 className="char-card__title">图层 ({model.images.length})</h3>
-          </div>
-          {model.images.length === 0 ? (
-            <p className="char-muted">尚未导入图层。下一阶段（E-04）支持多图导入、重命名、显示/隐藏与层级调整。</p>
-          ) : (
-            <ul className="char-list">
-              {model.images.map((image) => {
-                const meta = model.meta.layers[image.name] ?? {};
-                return (
-                  <li key={image.name} className={meta.hidden ? 'char-list__item is-dim' : 'char-list__item'}>
-                    <button
-                      type="button"
-                      className="char-icon-btn"
-                      title={meta.hidden ? '显示图层' : '隐藏图层'}
-                      onClick={() =>
-                        updateProject(
-                          (current) => {
-                            const layers = current.characterModel.meta.layers;
-                            return {
-                              ...current,
-                              characterModel: {
-                                ...current.characterModel,
-                                meta: {
-                                  layers: {
-                                    ...layers,
-                                    [image.name]: { ...layers[image.name], hidden: !meta.hidden },
-                                  },
-                                },
-                              },
-                            };
-                          },
-                          { history: true },
-                        )
-                      }
-                    >
-                      {meta.hidden ? '○' : '●'}
-                    </button>
-                    {image.dataUrl ? (
-                      <img className="char-thumb" src={image.dataUrl} alt="" />
-                    ) : (
-                      <span className="char-thumb char-thumb--empty" />
-                    )}
-                    <div className="char-list__body">
-                      <span className="char-list__name" title={image.name}>
-                        {image.name}
-                      </span>
-                      <span className="char-list__meta">
-                        {image.width}×{image.height} · {formatImageBytesLabel(estimateDataUrlBytes(image.dataUrl))}
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-        <div className="char-card">
-          <div className="char-card__head">
-            <h3 className="char-card__title">ArtMesh ({document.artMeshes.length})</h3>
-          </div>
-          {document.artMeshes.length === 0 ? (
-            <p className="char-muted">尚未创建网格。后续阶段可自动生成规则 ArtMesh 并编辑顶点。</p>
-          ) : (
-            <ul className="char-list">
-              {document.artMeshes.map((mesh) => (
-                <li
-                  key={mesh.id}
-                  className={
-                    selection.kind === 'mesh' && selection.id === mesh.id
-                      ? 'char-list__item is-active'
-                      : 'char-list__item'
-                  }
-                >
-                  <button
-                    type="button"
-                    className="char-list__row-btn"
-                    onClick={() => select({ kind: 'mesh', id: mesh.id })}
-                  >
-                    <span className="char-list__name">{mesh.name || mesh.id}</span>
-                    <span className="char-list__meta">
-                      {mesh.vertices.length / 2} 顶点 · {mesh.indices.length / 3} 三角形 · {mesh.image}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-    );
+    return <LayerPanel />;
   }
 
   if (section === 'deformer') {
@@ -431,13 +340,16 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
 
 /**
  * 角色模型模块：导航分区 + 左侧列表 + 中央舞台 + 右侧属性/参数滑杆。
- * E-01~E-03 提供工程模型、共享预览运行时、撤销重做与舞台预览基础框架。
+ * E-01~E-03 工程模型/预览运行时/模块框架；E-04~E-07 多图层导入、自动 ArtMesh 与顶点编辑。
  */
 export default function CharacterModule() {
   const project = useEditorStore((state) => state.project);
   const selection = useEditorStore((state) => state.selection);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
+  const updateProject = useEditorStore((state) => state.updateProject);
+  const beginHistoryTransaction = useEditorStore((state) => state.beginHistoryTransaction);
+  const endHistoryTransaction = useEditorStore((state) => state.endHistoryTransaction);
   const pastCount = useEditorStore((state) => state.history.past.length);
   const futureCount = useEditorStore((state) => state.history.future.length);
 
@@ -463,6 +375,8 @@ export default function CharacterModule() {
   const statusMessage = useCharacterUiStore((state) => state.statusMessage);
   const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
   const setTool = useCharacterUiStore((state) => state.setTool);
+  const tool = useCharacterUiStore((state) => state.tool);
+  const selectedVertices = useCharacterUiStore((state) => state.selectedVertices);
   const setSelectedVertices = useCharacterUiStore((state) => state.setSelectedVertices);
   const activeKeyform = useCharacterUiStore((state) => state.activeKeyform);
   const setActiveKeyform = useCharacterUiStore((state) => state.setActiveKeyform);
@@ -494,6 +408,19 @@ export default function CharacterModule() {
       }
       if (event.key === 'Escape') {
         setTool('select');
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        const editorState = useEditorStore.getState();
+        const uiState = useCharacterUiStore.getState();
+        if (
+          editorState.selection.kind === 'mesh' &&
+          uiState.section === 'model' &&
+          uiState.selectedVertices.length > 0
+        ) {
+          event.preventDefault();
+          deleteSelectedMeshVertices();
+        }
       }
     };
     window.addEventListener('keydown', handler);
@@ -550,6 +477,94 @@ export default function CharacterModule() {
   const selectIdleMode = () => {
     setMotionPlaying(false);
     setPreviewMode('idle');
+  };
+
+  // 拖拽 ArtMesh 顶点：静态编辑同步默认关键形；若正在编辑关键形则只改该关键形
+  const handleVerticesMove = (
+    meshId: string,
+    moves: StageVertexMove[],
+    phase: 'move' | 'end',
+  ) => {
+    const ui = useCharacterUiStore.getState();
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const mesh = currentModel.document.artMeshes.find((item) => item.id === meshId);
+    if (!mesh) {
+      if (phase === 'end') endHistoryTransaction();
+      return;
+    }
+    if (currentModel.meta.layers[mesh.image]?.locked) {
+      if (phase === 'end') endHistoryTransaction();
+      return;
+    }
+    const active = ui.activeKeyform;
+    const keyformIndex =
+      active && active.targetKind === 'mesh' && active.targetId === meshId ? active.index : undefined;
+    const parameterDefaults: Record<string, number> = {};
+    for (const def of currentModel.document.parameters) {
+      parameterDefaults[def.id] = def.default;
+    }
+    const nextMesh = moveMeshVertices(mesh, moves, { keyformIndex, parameterDefaults });
+    updateProject((state) => {
+      const model = state.characterModel;
+      return {
+        ...state,
+        characterModel: {
+          ...model,
+          document: {
+            ...model.document,
+            artMeshes: model.document.artMeshes.map((item) =>
+              item.id === meshId ? nextMesh : item,
+            ),
+          },
+        },
+      };
+    });
+    if (phase === 'end') {
+      endHistoryTransaction();
+      setStatusMessage(
+        keyformIndex !== undefined
+          ? `关键形 #${keyformIndex} 顶点已更新`
+          : '顶点位置已更新（绑定网格同步默认关键形）',
+      );
+    }
+  };
+
+  const handleAddVertex = (meshId: string, x: number, y: number) => {
+    const currentModel = useEditorStore.getState().project.characterModel;
+    const mesh = currentModel.document.artMeshes.find((item) => item.id === meshId);
+    if (!mesh) return;
+    if (currentModel.meta.layers[mesh.image]?.locked) {
+      setStatusMessage(`图层「${mesh.image}」已锁定，请先解锁再编辑顶点`);
+      return;
+    }
+    const result = addVertexToMesh(mesh, x, y);
+    if (!result.ok) {
+      setStatusMessage(result.error);
+      return;
+    }
+    const nextMesh = result.mesh;
+    updateProject(
+      (state) => {
+        const model = state.characterModel;
+        return {
+          ...state,
+          characterModel: {
+            ...model,
+            document: {
+              ...model.document,
+              artMeshes: model.document.artMeshes.map((item) =>
+                item.id === meshId ? nextMesh : item,
+              ),
+            },
+          },
+        };
+      },
+      { history: true },
+    );
+    setSelectedVertices([result.vertexIndex]);
+    setStatusMessage(
+      `已在「${mesh.name || mesh.id}」新增顶点 #${result.vertexIndex}（${nextMesh.vertices.length / 2} 顶点）`,
+    );
   };
 
   return (
@@ -641,6 +656,39 @@ export default function CharacterModule() {
               </div>
             </div>
 
+            {section === 'model' ? (
+              <div className="char-stage-bar__group">
+                <span className="char-stage-bar__label">工具</span>
+                <div className="char-segmented" role="group" aria-label="网格工具">
+                  <button
+                    type="button"
+                    className={tool === 'select' ? 'is-active' : ''}
+                    onClick={() => setTool('select')}
+                    title="选择网格/顶点并拖拽移动；Shift+拖拽框选顶点"
+                  >
+                    选择
+                  </button>
+                  <button
+                    type="button"
+                    className={tool === 'addVertex' ? 'is-active' : ''}
+                    onClick={() => setTool('addVertex')}
+                    title="在 ArtMesh 三角形内部点击插入顶点"
+                  >
+                    加顶点
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => deleteSelectedMeshVertices()}
+                  disabled={selectedVertices.length === 0}
+                  title="删除选中的顶点（Delete / Backspace）"
+                >
+                  删除顶点 ({selectedVertices.length})
+                </button>
+              </div>
+            ) : null}
+
             {activeMotion ? (
               <div className="char-stage-bar__group char-motion-transport">
                 <button type="button" className="btn btn-sm btn-primary" onClick={togglePlayMotion}>
@@ -716,12 +764,19 @@ export default function CharacterModule() {
           </div>
 
           <div className="char-stage-host">
-            <ModelStage />
+            <ModelStage
+              onBeginEdit={beginHistoryTransaction}
+              onVerticesMove={handleVerticesMove}
+              onAddVertex={handleAddVertex}
+            />
           </div>
         </section>
 
         <aside className="char-panel char-panel--right" aria-label="角色属性">
-          {section === 'model' && !activeKeyform ? <ModelSettingsCard /> : null}
+          {section === 'model' && selection.kind === 'mesh' ? <MeshPropertiesCard /> : null}
+          {section === 'model' && selection.kind !== 'mesh' && !activeKeyform ? (
+            <ModelSettingsCard />
+          ) : null}
           <ParameterSliders />
         </aside>
       </div>
