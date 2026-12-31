@@ -22,7 +22,7 @@ import type {
 const SET_PET_STATE_TOOL: ToolDefinition = {
   name: 'set_pet_state',
   description:
-    '向宿主提交角色外在状态、情绪、动作与强度建议；最终由宿主校验后决定是否播放，不会直接操作表现层',
+    '向宿主提交角色外在状态、情绪、动作与强度建议；当用户要求跳舞、转圈、比心、挥手、跳一下、庆祝、伸懒腰、鞠躬、点头、睡觉、卖萌等表演时，调用本工具并选择合适的 action/emotion 让角色实际演出；最终由宿主校验后决定是否播放',
   parameters: {
     type: 'object',
     properties: {
@@ -39,7 +39,8 @@ const SET_PET_STATE_TOOL: ToolDefinition = {
       action: {
         type: 'string',
         enum: [...PET_ACTIONS],
-        description: '可选角色动作',
+        description:
+          '可选角色动作：dance 跳舞、jump 跳跃、spin 转圈、heart 比心、wave 挥手、celebrate 庆祝、stretch 伸懒腰、bow 鞠躬、nod 点头、sleep 睡觉等',
       },
       intensity: {
         type: 'number',

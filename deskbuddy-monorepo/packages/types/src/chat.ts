@@ -49,6 +49,15 @@ export type AgentStreamEvent =
       vars?: Record<string, string>;
       force?: boolean;
     }
+  | {
+      type: 'perform';
+      streamId: string;
+      action: PetAction;
+      emotion?: PetEmotion;
+      effect?: string;
+      intensity?: number;
+      label?: string;
+    }
   | { type: 'done'; streamId: string; sessionId: string; message: ChatMessage }
   | { type: 'cancelled'; streamId: string; sessionId: string }
   | { type: 'error'; streamId: string; sessionId?: string; error: AppError };

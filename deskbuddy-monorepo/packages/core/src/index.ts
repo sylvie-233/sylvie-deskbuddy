@@ -19,3 +19,6 @@ export * from './configValidation';
 export * from './schemaValidator';
 export * from './performanceDirector';
 export * from './settings';
+export * from './commandIntent';
+export * from './ambient';
+export * from './speechText';

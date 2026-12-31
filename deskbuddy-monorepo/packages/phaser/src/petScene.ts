@@ -67,6 +67,13 @@ const ACTION_DURATIONS: Record<PetAction, number> = {
   search: 1400,
   celebrate: 1300,
   wait_confirm: 1400,
+  dance: 2600,
+  jump: 1100,
+  spin: 1400,
+  heart: 1700,
+  sleep: 2600,
+  stretch: 2000,
+  bow: 1500,
 };
 
 /** 可选图集资源：主项目/编辑器导出的 AtlasDocument */

@@ -67,6 +67,16 @@ export interface PetSpeakingPayload {
   text?: string;
 }
 
+/** 直接演出指令：不经过演出导演，立即播放指定动作/情绪/特效（用于点击回应、待机小动作与表演指令） */
+export interface PetPerformPayload {
+  action: PetAction;
+  emotion?: PetEmotion;
+  effect?: string;
+  intensity?: number;
+  durationMs?: number;
+  source?: 'agent' | 'user' | 'system' | 'ambient';
+}
+
 /** React 与 Phaser 之间的 petBus 事件契约（技术规范 9.2） */
 export interface PetBusEventMap {
   'pet:state-change': PetStateChangePayload;
@@ -81,6 +91,7 @@ export interface PetBusEventMap {
   'pet:mood-change': PetMoodChangePayload;
   'pet:bond-change': PetBondChangePayload;
   'pet:speaking': PetSpeakingPayload;
+  'pet:perform': PetPerformPayload;
 }
 
 export type PetBusEventName = keyof PetBusEventMap;

@@ -21,6 +21,7 @@ import {
   MoodModel,
   PerformanceDirector,
   PerformancePool,
+  PET_ACTIONS,
   createId,
   createInitialBond,
   isFiniteNumber,
@@ -159,16 +160,8 @@ const MOOD_LABEL_LIST: readonly MoodLabel[] = [
   'sad',
 ];
 
-const PET_ACTION_LIST: readonly PetAction[] = [
-  'idle',
-  'blink',
-  'nod',
-  'wave',
-  'point',
-  'search',
-  'celebrate',
-  'wait_confirm',
-];
+// 占位动作键与核心枚举保持一致（新增动作只需更新 @deskbuddy/core 的 PET_ACTIONS）
+const PET_ACTION_LIST: readonly PetAction[] = PET_ACTIONS;
 
 const PET_EMOTION_LIST: readonly PetEmotion[] = [
   'neutral',

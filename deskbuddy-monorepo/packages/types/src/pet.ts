@@ -33,7 +33,14 @@ export type PetAction =
   | 'point'
   | 'search'
   | 'celebrate'
-  | 'wait_confirm';
+  | 'wait_confirm'
+  | 'dance'
+  | 'jump'
+  | 'spin'
+  | 'heart'
+  | 'sleep'
+  | 'stretch'
+  | 'bow';
 
 /** 角色表现建议：最终由本地状态机与演出编排器校验后决定是否播放 */
 export interface PetStateHint {

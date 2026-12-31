@@ -225,7 +225,7 @@ describe('validatePluginResult / isPluginResult', () => {
     expect(validatePluginResult({ ...base, state: 'idle' })).toContain('state 必须是对象');
     const bad = validatePluginResult({
       ...base,
-      state: { state: 'running', emotion: 'angry', action: 'dance', intensity: 2 },
+      state: { state: 'running', emotion: 'angry', action: 'moonwalk', intensity: 2 },
     });
     expect(bad.join('|')).toContain('state.state');
     expect(bad.join('|')).toContain('state.emotion');

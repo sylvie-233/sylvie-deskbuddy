@@ -92,6 +92,8 @@ export const DEFAULT_SPEECH: SpeechSettings = {
   ttsVoiceId: 'stella',
   ttsFilterMarkdown: true,
   speechBaseUrl: '',
+  speakChatReplies: true,
+  idleChatterEnabled: true,
 };
 
 /** 创建一份全新的默认设置（深拷贝，避免共享可变引用） */
@@ -178,6 +180,13 @@ export const PET_ACTIONS: readonly PetAction[] = [
   'search',
   'celebrate',
   'wait_confirm',
+  'dance',
+  'jump',
+  'spin',
+  'heart',
+  'sleep',
+  'stretch',
+  'bow',
 ];
 
 export const AFFINITY_ORDER: readonly AffinityLevel[] = ['stranger', 'familiar', 'trusted', 'close'];

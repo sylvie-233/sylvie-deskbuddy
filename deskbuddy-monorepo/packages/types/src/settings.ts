@@ -34,6 +34,10 @@ export interface SpeechSettings {
   ttsFilterMarkdown?: boolean;
   /** 语音服务 Base URL；留空跟随模型 baseUrl（DeepSeek 自动拼接 /v1/tools/tts 与 /v1/tools/asr） */
   speechBaseUrl?: string;
+  /** 是否朗读聊天回复（缺省视为开启；总开关仍受 ttsEnabled 控制） */
+  speakChatReplies?: boolean;
+  /** 是否允许角色待机时主动搭话/做小动作（缺省视为开启） */
+  idleChatterEnabled?: boolean;
 }
 
 export interface PersonalitySettings {

@@ -74,6 +74,8 @@ function normalizeSpeech(raw: unknown, defaults: SpeechSettings): SpeechSettings
     ttsVoiceId: pickEnum(raw.ttsVoiceId, DEEPSEEK_TTS_VOICES, defaults.ttsVoiceId ?? 'stella'),
     ttsFilterMarkdown: pickBoolean(raw.ttsFilterMarkdown, defaults.ttsFilterMarkdown !== false),
     speechBaseUrl: pickString(raw.speechBaseUrl, defaults.speechBaseUrl ?? '', true),
+    speakChatReplies: pickBoolean(raw.speakChatReplies, defaults.speakChatReplies !== false),
+    idleChatterEnabled: pickBoolean(raw.idleChatterEnabled, defaults.idleChatterEnabled !== false),
   };
   return speech;
 }

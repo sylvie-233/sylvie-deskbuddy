@@ -76,6 +76,8 @@ describe('normalizeAppSettings', () => {
       ttsVoiceId: 'stella',
       ttsFilterMarkdown: true,
       speechBaseUrl: '',
+      speakChatReplies: true,
+      idleChatterEnabled: true,
     });
     expect(result.personality).toEqual({ name: '小助手', persona: '温柔', greeting: '你好' });
     expect(result.privacy).toEqual({ privacyMode: true, uploadDocumentConfirmed: false, logSavingEnabled: true });
@@ -127,6 +129,8 @@ describe('normalizeAppSettings', () => {
     expect(result.speech.ttsVoiceId).toBe('stella');
     expect(result.speech.ttsFilterMarkdown).toBe(true);
     expect(result.speech.speechBaseUrl).toBe('');
+    expect(result.speech.speakChatReplies).toBe(true);
+    expect(result.speech.idleChatterEnabled).toBe(true);
     expect(result.pet?.scale).toBe(2);
     expect(result.pet?.opacity).toBe(0.2);
     expect(result.pet?.bubbleOpacity).toBe(1);
@@ -162,6 +166,10 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ speech: { asrProvider: 'mock' } }).speech.asrProvider).toBe('mock');
     expect(normalizeAppSettings({ speech: { asrProvider: 'deepseek' } }).speech.asrProvider).toBe('deepseek');
     expect(normalizeAppSettings({ speech: { asrProvider: 'web-speech' } }).speech.asrProvider).toBe('web-speech');
+    expect(normalizeAppSettings({ speech: { speakChatReplies: false } }).speech.speakChatReplies).toBe(false);
+    expect(normalizeAppSettings({ speech: { idleChatterEnabled: false } }).speech.idleChatterEnabled).toBe(false);
+    expect(normalizeAppSettings({ speech: { speakChatReplies: 'yes' } }).speech.speakChatReplies).toBe(true);
+    expect(normalizeAppSettings({ speech: { idleChatterEnabled: 0 } }).speech.idleChatterEnabled).toBe(true);
     expect(normalizeAppSettings({ speech: { asrProvider: 'cloud' } }).speech.asrProvider).toBe('web-speech');
   });
 

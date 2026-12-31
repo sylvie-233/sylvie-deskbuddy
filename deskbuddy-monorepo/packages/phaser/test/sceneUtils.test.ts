@@ -53,13 +53,27 @@ describe('sceneUtils: 动作名归一化', () => {
     expect(normalizePetActionName('waiting')).toBe('wait_confirm');
     expect(normalizePetActionName('confirm')).toBe('wait_confirm');
     expect(normalizePetActionName('hello')).toBe('wave');
-    expect(normalizePetActionName('jump')).toBe('celebrate');
+    expect(normalizePetActionName('jump')).toBe('jump');
     expect(normalizePetActionName('party')).toBe('celebrate');
     expect(normalizePetActionName('blink_eyes')).toBe('blink');
+    expect(normalizePetActionName('dancing')).toBe('dance');
+    expect(normalizePetActionName('spinning')).toBe('spin');
+    expect(normalizePetActionName('love')).toBe('heart');
+    expect(normalizePetActionName('yawn')).toBe('stretch');
+    expect(normalizePetActionName('thanks')).toBe('bow');
+  });
+
+  it('支持全部扩展动作名', () => {
+    expect(normalizePetActionName('dance')).toBe('dance');
+    expect(normalizePetActionName('spin')).toBe('spin');
+    expect(normalizePetActionName('heart')).toBe('heart');
+    expect(normalizePetActionName('sleep')).toBe('sleep');
+    expect(normalizePetActionName('stretch')).toBe('stretch');
+    expect(normalizePetActionName('bow')).toBe('bow');
   });
 
   it('未知名称、空值与非法键回退为 idle', () => {
-    expect(normalizePetActionName('dance')).toBe('idle');
+    expect(normalizePetActionName('moonwalk')).toBe('idle');
     expect(normalizePetActionName('')).toBe('idle');
     expect(normalizePetActionName('   ')).toBe('idle');
     expect(normalizePetActionName('::wave')).toBe('idle');

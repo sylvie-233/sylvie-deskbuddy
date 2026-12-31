@@ -67,6 +67,13 @@ export const PET_ACTIONS: readonly PetAction[] = [
   'search',
   'celebrate',
   'wait_confirm',
+  'dance',
+  'jump',
+  'spin',
+  'heart',
+  'sleep',
+  'stretch',
+  'bow',
 ];
 
 export const PET_EMOTIONS: readonly PetEmotion[] = [
@@ -182,6 +189,13 @@ export const ACTION_LABEL_TEXT: Record<PetAction, string> = {
   search: '搜索',
   celebrate: '庆祝',
   wait_confirm: '等待确认',
+  dance: '跳舞',
+  jump: '跳跃',
+  spin: '转圈',
+  heart: '比心',
+  sleep: '睡觉',
+  stretch: '伸懒腰',
+  bow: '鞠躬',
 };
 
 export const EMOTION_LABEL_TEXT: Record<PetEmotion, string> = {
