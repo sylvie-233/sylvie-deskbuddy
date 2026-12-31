@@ -7353,6 +7353,11 @@ input[type='range'] {
   gap: 6px;
 }
 
+.char-physics-input__param {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .char-inline-form {
   display: flex;
   align-items: center;

@@ -9,6 +9,7 @@ import type {
   CharacterWarpBounds,
 } from '@deskbuddy/types';
 import {
+  PhysicsSimulator,
   SpeakingMouthState,
   compileCharacterModel,
   createPoseBuffers,
@@ -39,6 +40,7 @@ import {
   resolveRotationRest,
   screenToModel,
   type CharacterViewTransform,
+  type ManualPreviewComposeOptions,
   type PreviewDebugSnapshot,
 } from '../../../lib';
 import { useCharacterUiStore } from '../../../store/characterUiStore';
@@ -400,6 +402,12 @@ export default function ModelStage({
   const manualBlinkRef = useRef<{ defaults: CharacterModelDocument['defaults']; state: AutoBlinkState } | null>(
     null,
   );
+  const physicsSimRef = useRef<{
+    parameters: CharacterModelDocument['parameters'];
+    physics: CharacterModelDocument['physics'];
+    simulator: PhysicsSimulator;
+  } | null>(null);
+  const lastPhysicsResetRef = useRef(0);
   const lastTimeSyncRef = useRef(0);
   const lastDebugSyncRef = useRef(0);
   const spaceHeldRef = useRef(false);
@@ -698,6 +706,53 @@ export default function ModelStage({
         const openness = blink ? blink.update(dt) : null;
         return { openness, active: blink?.blinkActive ?? false };
       };
+      // 手动模式物理：按 core PhysicsSimulator 固定步长推进；物理输出层位于动作层之后、口型/眨眼之前
+      const composeManualWithPhysics = (
+        options: ManualPreviewComposeOptions,
+      ): ReturnType<typeof composeManualPreview> => {
+        const cached = physicsSimRef.current;
+        const simulator =
+          cached &&
+          cached.parameters === state.document.parameters &&
+          cached.physics === state.document.physics
+            ? cached.simulator
+            : (() => {
+                const created = new PhysicsSimulator(
+                  state.document.parameters,
+                  state.document.physics,
+                );
+                physicsSimRef.current = {
+                  parameters: state.document.parameters,
+                  physics: state.document.physics,
+                  simulator: created,
+                };
+                lastPhysicsResetRef.current = useCharacterUiStore.getState().physicsResetNonce;
+                return created;
+              })();
+        if (simulator.entryCount === 0) {
+          return composeManualPreview(state.document, state.compiled, state.parameterValues, options);
+        }
+        const resetNonce = useCharacterUiStore.getState().physicsResetNonce;
+        if (resetNonce !== lastPhysicsResetRef.current) {
+          lastPhysicsResetRef.current = resetNonce;
+          simulator.reset();
+        }
+        const prePhysics = composeManualPreview(
+          state.document,
+          state.compiled,
+          state.parameterValues,
+          {
+            expressionId: options.expressionId,
+            motionId: options.motionId,
+            motionTimeMs: options.motionTimeMs,
+          },
+        );
+        const physicsOutput = simulator.step(dt, prePhysics.parameters);
+        return composeManualPreview(state.document, state.compiled, state.parameterValues, {
+          ...options,
+          physicsOutput,
+        });
+      };
 
       let pose: CharacterPoseResult;
       let debugMode: PreviewDebugSnapshot['mode'] = 'manual';
@@ -765,18 +820,13 @@ export default function ModelStage({
           : null;
         const mouth = updateManualMouth();
         const blink = updateManualBlink();
-        const composed = composeManualPreview(
-          state.document,
-          state.compiled,
-          state.parameterValues,
-          {
-            expressionId: actionExpressionId ?? state.previewExpressionId,
-            motionId: state.activeMotionId,
-            motionTimeMs: ui.motionTimeMs,
-            mouthOpenness: mouth,
-            eyeOpenness: blink.openness,
-          },
-        );
+        const composed = composeManualWithPhysics({
+          expressionId: actionExpressionId ?? state.previewExpressionId,
+          motionId: state.activeMotionId,
+          motionTimeMs: ui.motionTimeMs,
+          mouthOpenness: mouth,
+          eyeOpenness: blink.openness,
+        });
         pose = evaluatePreviewPose(state.compiled, composed.parameters, ensurePoseBuffers());
         debugMode = 'paused';
         debugMotionId = state.activeMotionId;
@@ -787,16 +837,11 @@ export default function ModelStage({
       } else {
         const mouth = updateManualMouth();
         const blink = updateManualBlink();
-        const composed = composeManualPreview(
-          state.document,
-          state.compiled,
-          state.parameterValues,
-          {
-            expressionId: state.previewExpressionId,
-            mouthOpenness: mouth,
-            eyeOpenness: blink.openness,
-          },
-        );
+        const composed = composeManualWithPhysics({
+          expressionId: state.previewExpressionId,
+          mouthOpenness: mouth,
+          eyeOpenness: blink.openness,
+        });
         pose = evaluatePreviewPose(state.compiled, composed.parameters, ensurePoseBuffers());
         debugMode = 'manual';
         debugMotionId = null;

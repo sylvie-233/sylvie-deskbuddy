@@ -102,6 +102,8 @@ export interface CharacterUiState {
   showLayerDebug: boolean;
   /** 舞台 rAF 节流写入的当前预览调试快照（仅调试面板开启时更新） */
   previewDebug: PreviewDebugSnapshot | null;
+  /** 物理状态重置信号（自增触发舞台 PhysicsSimulator.reset） */
+  physicsResetNonce: number;
   previewExpressionId: string | null;
   /** 新建 Warp 时的列/行数 */
   warpCols: number;
@@ -142,6 +144,7 @@ export interface CharacterUiState {
   setSpeechSpeed: (speed: number) => void;
   setShowLayerDebug: (show: boolean) => void;
   setPreviewDebug: (debug: PreviewDebugSnapshot | null) => void;
+  resetPhysicsState: () => void;
   setPreviewExpressionId: (id: string | null) => void;
   setWarpGridSize: (cols: number, rows: number) => void;
   setStatusMessage: (message: string | null) => void;
@@ -173,6 +176,7 @@ function initialUiState(): Pick<
   | 'speechSpeed'
   | 'showLayerDebug'
   | 'previewDebug'
+  | 'physicsResetNonce'
   | 'previewExpressionId'
   | 'warpCols'
   | 'warpRows'
@@ -202,6 +206,7 @@ function initialUiState(): Pick<
     speechSpeed: DEFAULT_PREVIEW_SPEECH_SPEED,
     showLayerDebug: false,
     previewDebug: null,
+    physicsResetNonce: 0,
     previewExpressionId: null,
     warpCols: 2,
     warpRows: 2,
@@ -388,6 +393,10 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
 
   setPreviewDebug: (previewDebug) => {
     set({ previewDebug });
+  },
+
+  resetPhysicsState: () => {
+    set((state) => ({ physicsResetNonce: state.physicsResetNonce + 1 }));
   },
 
   setPreviewExpressionId: (previewExpressionId) => {

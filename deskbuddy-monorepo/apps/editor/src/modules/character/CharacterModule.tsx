@@ -12,9 +12,12 @@ import {
   findDefaultDeformerKeyformIndex,
   findDefaultKeyformIndexForTarget,
   getModelActionNames,
+  PHYSICS_PRESETS,
   PREVIEW_SPEECH_SPEED_MAX,
   PREVIEW_SPEECH_SPEED_MIN,
   PREVIEW_SPEECH_SPEED_STEP,
+  createPhysicsEntry,
+  createPhysicsFromPreset,
   moveMeshVertices,
   replaceDeformer,
   resolveRotationKeyformTransform,
@@ -36,6 +39,7 @@ import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
 import ExpressionPropertiesCard from './panels/ExpressionPropertiesCard';
+import PhysicsPropertiesCard from './panels/PhysicsPropertiesCard';
 import ModelExportPanel from './panels/ModelExportPanel';
 import PreviewSettingsCard from './panels/PreviewSettingsCard';
 import MotionPanel from './panels/MotionPanel';
@@ -80,6 +84,8 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   const setPreviewMode = useCharacterUiStore((state) => state.setPreviewMode);
   const setMotionPlaying = useCharacterUiStore((state) => state.setMotionPlaying);
   const setSection = useCharacterUiStore((state) => state.setSection);
+  const setStatusMessage = useCharacterUiStore((state) => state.setStatusMessage);
+  const selection = useEditorStore((state) => state.selection);
 
   if (section === 'model') {
     return <LayerPanel />;
@@ -187,35 +193,127 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   }
 
   if (section === 'physics') {
+    const handleCreateCustom = () => {
+      const latestModel = useEditorStore.getState().project.characterModel;
+      const result = createPhysicsEntry(latestModel);
+      if (!result.ok) {
+        window.alert(result.error);
+        return;
+      }
+      useEditorStore
+        .getState()
+        .updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+      select({ kind: 'physics', id: result.entry.id });
+      setStatusMessage(`已创建物理项「${result.entry.name || result.entry.id}」`);
+    };
+    const handleCreatePreset = (kind: (typeof PHYSICS_PRESETS)[number]['kind']) => {
+      const latestModel = useEditorStore.getState().project.characterModel;
+      const result = createPhysicsFromPreset(latestModel, kind);
+      if (!result.ok) {
+        window.alert(result.error);
+        return;
+      }
+      useEditorStore
+        .getState()
+        .updateProject((state) => ({ ...state, characterModel: result.project }), { history: true });
+      select({ kind: 'physics', id: result.entry.id });
+      const warningText = result.warnings.length > 0 ? `（${result.warnings.join('；')}）` : '';
+      setStatusMessage(
+        `已按预设创建物理项「${result.entry.name || result.entry.id}」${warningText}`,
+      );
+    };
+    const handleResetPhysics = () => {
+      useCharacterUiStore.getState().resetPhysicsState();
+      setStatusMessage('已重置物理状态（x/v 归零）');
+    };
     return (
       <div className="char-sidebar">
         <div className="char-card">
           <div className="char-card__head">
             <h3 className="char-card__title">物理 ({document.physics.length})</h3>
+            <div className="char-card__actions">
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={handleCreateCustom}
+                title="创建空白物理项（自动选择可用输入/输出参数）"
+              >
+                新建物理
+              </button>
+            </div>
+          </div>
+          <div className="char-form">
+            <span className="char-field__label">预设模板</span>
+            <div className="char-expr-actions">
+              {PHYSICS_PRESETS.map((preset) => (
+                <button
+                  key={preset.kind}
+                  type="button"
+                  className="btn btn-xs"
+                  title={preset.description}
+                  onClick={() => handleCreatePreset(preset.kind)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <span className="char-muted">
+              预设按模型已声明参数自动挑选输入/输出（头发 → headAngleX → hairSwayFront 等），创建后可在右侧微调。
+            </span>
           </div>
           {document.physics.length === 0 ? (
-            <p className="char-muted">尚无物理配置。后续阶段支持添加弹簧-阻尼物理项并绑定参数输出。</p>
+            <p className="char-muted">
+              尚无物理配置。可点击预设模板创建头发/尾巴/配饰物理项，或在参数滑杆与动作播放时实时查看模拟效果。
+            </p>
           ) : (
             <ul className="char-list">
-              {document.physics.map((entry) => (
-                <li key={entry.id} className="char-list__item">
-                  <button
-                    type="button"
-                    className="char-list__row-btn"
-                    onClick={() => select({ kind: 'physics', id: entry.id })}
+              {document.physics.map((entry) => {
+                const active = selection.kind === 'physics' && selection.id === entry.id;
+                return (
+                  <li
+                    key={entry.id}
+                    className={active ? 'char-list__item is-active' : 'char-list__item'}
                   >
-                    <span className="char-list__name">
-                      {entry.name || entry.id}
-                      <span className="char-tag">输出 {entry.output}</span>
-                    </span>
-                    <span className="char-list__meta">
-                      输入：{entry.inputs.map((input) => input.parameter).join('、') || '无'}
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      className="char-list__row-btn"
+                      onClick={() => select({ kind: 'physics', id: entry.id })}
+                    >
+                      <span className="char-list__name">
+                        {entry.name || entry.id}
+                        <span className="char-tag">输出 {entry.output}</span>
+                      </span>
+                      <span className="char-list__meta">
+                        {entry.inputs
+                          .map((input) => `${input.parameter}×${input.weight}`)
+                          .join(' + ') || '无输入'}
+                        {' → '}
+                        {entry.output} · k {entry.stiffness} / c {entry.damping}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
+        </div>
+        <div className="char-card">
+          <div className="char-card__head">
+            <h3 className="char-card__title">实时模拟</h3>
+            <div className="char-card__actions">
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={handleResetPhysics}
+                title="将 PhysicsSimulator 的 x/v 归零"
+              >
+                重置物理状态
+              </button>
+            </div>
+          </div>
+          <p className="char-muted">
+            物理复用 core PhysicsSimulator（固定 1/60s 步长、单帧最多补 4 步）。在手动参数滑杆、暂停时间轴与待机/动作播放下均实时驱动输出参数；修改物理配置后模拟器自动重建。
+          </p>
         </div>
       </div>
     );
@@ -1038,6 +1136,9 @@ export default function CharacterModule() {
           {section === 'motion' && activeMotion ? <MotionPropertiesCard /> : null}
           {section === 'expression' && selection.kind === 'expression' ? (
             <ExpressionPropertiesCard />
+          ) : null}
+          {section === 'physics' && selection.kind === 'physics' ? (
+            <PhysicsPropertiesCard />
           ) : null}
           {section === 'export' ? <ModelExportPanel /> : null}
           {section !== 'export' ? <PreviewSettingsCard /> : null}
