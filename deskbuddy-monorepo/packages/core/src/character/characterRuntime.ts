@@ -25,6 +25,7 @@ import {
   findExpressionForEmotion,
 } from './expressionMixer';
 import { SpeakingMouthState } from './mouth';
+import { AutoBlinkState } from './blink';
 import { PhysicsSimulator } from './physics';
 import {
   compileCharacterModel,
@@ -35,13 +36,24 @@ import {
   type PoseBuffers,
 } from './pose';
 
-const DEFAULT_BLINK_MIN_INTERVAL_MS = 2200;
-const DEFAULT_BLINK_MAX_INTERVAL_MS = 5000;
-const DEFAULT_BLINK_DURATION_MS = 130;
-
 export interface CharacterRuntimeOptions {
   /** 加权随机与眨眼间隔使用的随机源，返回 [0,1)；默认 Math.random */
   random?: () => number;
+  /** 说话口型语速倍率（默认 1，与桌面运行时一致） */
+  speechSpeed?: number;
+}
+
+/** 参数层调试快照：记录每一层实际写入的参数值及最终 clamp 结果（复用对象，勿长期持有） */
+export interface CharacterParameterLayerSnapshot {
+  base: Record<string, number>;
+  idle: Record<string, number>;
+  expression: Record<string, number>;
+  action: Record<string, number>;
+  physics: Record<string, number>;
+  mouth: Record<string, number>;
+  blink: Record<string, number>;
+  final: Record<string, number>;
+  clamped: string[];
 }
 
 export interface ActiveActionInfo {
@@ -57,6 +69,8 @@ export interface CharacterUpdateResult {
   parameters: Record<string, number>;
   /** 本帧触发的事件（effect 与 expression，按发生顺序） */
   events: CharacterMotionEvent[];
+  /** 各层参数来源与最终值（复用内部对象，供编辑器调试面板读取） */
+  layers: CharacterParameterLayerSnapshot;
 }
 
 interface ActiveActionState {
@@ -82,6 +96,7 @@ export class CharacterParameterState {
   private readonly params: Record<string, number>;
   private readonly expressionMixer = new ExpressionMixer();
   private readonly mouthState = new SpeakingMouthState();
+  private readonly blink: AutoBlinkState;
   private readonly physics: PhysicsSimulator;
   private readonly physicsOutput: Record<string, number> = {};
   private readonly poseBuffers: PoseBuffers;
@@ -92,14 +107,18 @@ export class CharacterParameterState {
   private persistentExpressionId: string | null = null;
   private actionExpressionId: string | null = null;
   private lastEvents: CharacterMotionEvent[] = [];
-
-  private blinkActive = false;
-  private blinkElapsedMs = 0;
-  private blinkCountdownMs = 0;
-  private readonly autoBlinkEnabled: boolean;
-  private readonly blinkMinIntervalMs: number;
-  private readonly blinkMaxIntervalMs: number;
-  private readonly blinkDurationMs: number;
+  private speechSpeed = 1;
+  private readonly layers: CharacterParameterLayerSnapshot = {
+    base: {},
+    idle: {},
+    expression: {},
+    action: {},
+    physics: {},
+    mouth: {},
+    blink: {},
+    final: {},
+    clamped: [],
+  };
 
   constructor(document: CharacterModelDocument, options: CharacterRuntimeOptions = {}) {
     this.document = document;
@@ -110,17 +129,13 @@ export class CharacterParameterState {
     this.idleMotion = resolveIdleMotion(document);
     this.params = {};
     for (const def of document.parameters) this.params[def.id] = def.default;
+    this.blink = new AutoBlinkState(document.defaults, this.random, {
+      hasEyeParameter: this.parameterDefs.has('eyeOpenLeft') || this.parameterDefs.has('eyeOpenRight'),
+    });
     this.physics = new PhysicsSimulator(document.parameters, document.physics);
     this.poseBuffers = createPoseBuffers(this.compiled);
-
-    const defaults = document.defaults;
-    const minInterval = defaults?.blinkMinIntervalMs ?? DEFAULT_BLINK_MIN_INTERVAL_MS;
-    const maxInterval = defaults?.blinkMaxIntervalMs ?? DEFAULT_BLINK_MAX_INTERVAL_MS;
-    this.blinkMinIntervalMs = Math.min(minInterval, maxInterval);
-    this.blinkMaxIntervalMs = Math.max(minInterval, maxInterval);
-    this.blinkDurationMs = defaults?.blinkDurationMs ?? DEFAULT_BLINK_DURATION_MS;
-    this.autoBlinkEnabled = defaults?.autoBlink !== false;
-    this.resetBlinkSchedule();
+    if (options.speechSpeed !== undefined) this.setSpeechSpeed(options.speechSpeed);
+    this.fillDefaultLayers();
   }
 
   /** 当前参数值（最近一次 update 的结果；构造时为默认值） */
@@ -166,7 +181,21 @@ export class CharacterParameterState {
   }
 
   get blinkActiveState(): boolean {
-    return this.blinkActive;
+    return this.blink.blinkActive;
+  }
+
+  /** 各层参数来源快照（基础/待机/表情/动作/物理/口型/眨眼/最终值/被 clamp 的参数） */
+  get layerSnapshot(): Readonly<CharacterParameterLayerSnapshot> {
+    return this.layers;
+  }
+
+  get speechSpeedValue(): number {
+    return this.speechSpeed;
+  }
+
+  /** 设置说话口型语速倍率（>0 的有限数字，非法值回退为 1） */
+  setSpeechSpeed(speed: number): void {
+    this.speechSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
   }
 
   get events(): readonly CharacterMotionEvent[] {
@@ -261,12 +290,11 @@ export class CharacterParameterState {
     this.idleElapsedMs = 0;
     resetMotionEventCursor(this.idleCursor);
     this.mouthState.reset();
+    this.blink.reset();
     this.physics.reset();
     this.lastEvents = [];
-    this.blinkActive = false;
-    this.blinkElapsedMs = 0;
     for (const def of this.document.parameters) this.params[def.id] = def.default;
-    this.resetBlinkSchedule();
+    this.fillDefaultLayers();
   }
 
   /**
@@ -339,10 +367,25 @@ export class CharacterParameterState {
     this.expressionMixer.update(dt);
 
     // 2) 基础值
-    for (const def of this.document.parameters) this.params[def.id] = def.default;
+    const layers = this.layers;
+    clearRecord(layers.base);
+    clearRecord(layers.idle);
+    clearRecord(layers.expression);
+    clearRecord(layers.action);
+    clearRecord(layers.physics);
+    clearRecord(layers.mouth);
+    clearRecord(layers.blink);
+    clearRecord(layers.final);
+    layers.clamped.length = 0;
+    for (const def of this.document.parameters) {
+      this.params[def.id] = def.default;
+      layers.base[def.id] = def.default;
+    }
 
     // 3) 待机动作层
-    if (idle && idleWeight > 0) this.applyMotionTracks(this.params, idle, idleLocalMs, idleWeight);
+    if (idle && idleWeight > 0) {
+      this.applyMotionTracks(this.params, idle, idleLocalMs, idleWeight, layers.idle);
+    }
 
     // 4) 表情层
     const activeExpression = this.expressionMixer.activeExpression;
@@ -353,11 +396,22 @@ export class CharacterParameterState {
         activeExpression.weight,
         this.parameterDefs,
       );
+      for (const [parameterId, targetRaw] of Object.entries(activeExpression.expression.parameters)) {
+        const def = this.parameterDefs.get(parameterId);
+        if (!def || !Number.isFinite(targetRaw)) continue;
+        layers.expression[parameterId] = this.params[parameterId] ?? def.default;
+      }
     }
 
     // 5) 动作层
     if (this.activeAction && actionWeight > 0) {
-      this.applyMotionTracks(this.params, this.activeAction.motion, actionLocalMs, actionWeight);
+      this.applyMotionTracks(
+        this.params,
+        this.activeAction.motion,
+        actionLocalMs,
+        actionWeight,
+        layers.action,
+      );
     }
 
     // 6) 物理输出（基于外部覆盖之前的层值求 drive；先写物理，再写口型/眨眼保证顶层覆盖）
@@ -365,31 +419,44 @@ export class CharacterParameterState {
       this.physics.step(dt, this.params, this.physicsOutput);
       for (const outputId of this.physics.outputParameters) {
         const value = this.physicsOutput[outputId];
-        if (typeof value === 'number') this.params[outputId] = value;
+        if (typeof value === 'number') {
+          this.params[outputId] = value;
+          layers.physics[outputId] = value;
+        }
       }
     }
 
-    // 7) 说话口型覆盖
-    const mouthOpenness = this.mouthState.update(dt);
+    // 7) 说话口型覆盖（语速倍率只影响口型推进，不改变其他参数）
+    const mouthOpenness = this.mouthState.update(dt * this.speechSpeed);
     if (mouthOpenness !== null && this.parameterDefs.has('mouthOpen')) {
       this.params.mouthOpen = mouthOpenness;
+      layers.mouth.mouthOpen = mouthOpenness;
     }
 
     // 8) 自动眨眼覆盖
-    const eyeOpenness = this.updateBlink(dt);
+    const eyeOpenness = this.blink.update(dt);
     if (eyeOpenness !== null) {
-      if (this.parameterDefs.has('eyeOpenLeft')) this.params.eyeOpenLeft = eyeOpenness;
-      if (this.parameterDefs.has('eyeOpenRight')) this.params.eyeOpenRight = eyeOpenness;
+      if (this.parameterDefs.has('eyeOpenLeft')) {
+        this.params.eyeOpenLeft = eyeOpenness;
+        layers.blink.eyeOpenLeft = eyeOpenness;
+      }
+      if (this.parameterDefs.has('eyeOpenRight')) {
+        this.params.eyeOpenRight = eyeOpenness;
+        layers.blink.eyeOpenRight = eyeOpenness;
+      }
     }
 
     // 9) Clamp
     for (const def of this.document.parameters) {
-      const value = this.params[def.id] ?? def.default;
-      this.params[def.id] = clamp(value, def.min, def.max);
+      const before = this.params[def.id] ?? def.default;
+      const value = clamp(before, def.min, def.max);
+      if (value !== before) layers.clamped.push(def.id);
+      this.params[def.id] = value;
+      layers.final[def.id] = value;
     }
 
     this.lastEvents = fired;
-    return { parameters: this.params, events: fired };
+    return { parameters: this.params, events: fired, layers };
   }
 
   /** 求值当前参数对应的变形器姿态与网格顶点（模型设计坐标 y 向上） */
@@ -429,6 +496,7 @@ export class CharacterParameterState {
     motion: CharacterMotion,
     timeMs: number,
     weight: number,
+    trace?: Record<string, number>,
   ): void {
     // 先 override 后 add，保证叠加轨道作用在覆盖结果之上
     for (let pass = 0; pass < 2; pass += 1) {
@@ -444,48 +512,31 @@ export class CharacterParameterState {
         const next = isAdd
           ? lower + target * weight
           : lower + (target - lower) * weight;
-        layer[track.parameter] = clamp(next, def.min, def.max);
+        const value = clamp(next, def.min, def.max);
+        layer[track.parameter] = value;
+        if (trace) trace[track.parameter] = value;
       }
     }
   }
 
-  private resetBlinkSchedule(): void {
-    this.blinkCountdownMs = this.randomBlinkInterval();
-  }
-
-  private randomBlinkInterval(): number {
-    const raw = this.random();
-    const normalized = clamp(Number.isFinite(raw) ? raw : 0, 0, 1);
-    return this.blinkMinIntervalMs + (this.blinkMaxIntervalMs - this.blinkMinIntervalMs) * normalized;
-  }
-
-  private hasEyeParameter(): boolean {
-    return this.parameterDefs.has('eyeOpenLeft') || this.parameterDefs.has('eyeOpenRight');
-  }
-
-  /** 推进自动眨眼，返回本帧眼睛开合覆盖值（0..1）；未在眨眼返回 null */
-  private updateBlink(deltaMs: number): number | null {
-    if (!this.autoBlinkEnabled || !this.hasEyeParameter()) return null;
-    const duration = this.blinkDurationMs;
-    if (!(duration > 0)) return null;
-    if (this.blinkActive) {
-      this.blinkElapsedMs += deltaMs;
-      if (this.blinkElapsedMs >= duration) {
-        this.blinkActive = false;
-        this.blinkElapsedMs = 0;
-        this.resetBlinkSchedule();
-        return 1;
-      }
-      const t = clamp(this.blinkElapsedMs / duration, 0, 1);
-      const closeness = t < 0.5 ? t * 2 : (1 - t) * 2;
-      return clamp(1 - closeness, 0, 1);
+  private fillDefaultLayers(): void {
+    const layers = this.layers;
+    clearRecord(layers.base);
+    clearRecord(layers.idle);
+    clearRecord(layers.expression);
+    clearRecord(layers.action);
+    clearRecord(layers.physics);
+    clearRecord(layers.mouth);
+    clearRecord(layers.blink);
+    clearRecord(layers.final);
+    layers.clamped.length = 0;
+    for (const def of this.document.parameters) {
+      layers.base[def.id] = def.default;
+      layers.final[def.id] = def.default;
     }
-    this.blinkCountdownMs -= deltaMs;
-    if (this.blinkCountdownMs <= 0) {
-      this.blinkActive = true;
-      this.blinkElapsedMs = 0;
-      return 1;
-    }
-    return null;
   }
+}
+
+function clearRecord(record: Record<string, number>): void {
+  for (const key of Object.keys(record)) delete record[key];
 }

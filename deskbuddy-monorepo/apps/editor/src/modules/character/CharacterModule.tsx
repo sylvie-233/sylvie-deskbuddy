@@ -12,6 +12,9 @@ import {
   findDefaultDeformerKeyformIndex,
   findDefaultKeyformIndexForTarget,
   getModelActionNames,
+  PREVIEW_SPEECH_SPEED_MAX,
+  PREVIEW_SPEECH_SPEED_MIN,
+  PREVIEW_SPEECH_SPEED_STEP,
   moveMeshVertices,
   replaceDeformer,
   resolveRotationKeyformTransform,
@@ -34,6 +37,7 @@ import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
 import ExpressionPropertiesCard from './panels/ExpressionPropertiesCard';
 import ModelExportPanel from './panels/ModelExportPanel';
+import PreviewSettingsCard from './panels/PreviewSettingsCard';
 import MotionPanel from './panels/MotionPanel';
 import MotionPropertiesCard from './panels/MotionPropertiesCard';
 import ParameterPanel from './panels/ParameterPanel';
@@ -42,6 +46,7 @@ import ParameterSliders from './panels/ParameterSliders';
 import ParameterTimeline from './motions/ParameterTimeline';
 import { deleteSelectedMeshVertices } from './meshActions';
 import ModelStage, { type StageVertexMove } from './stage/ModelStage';
+import LayerDebugPanel from './stage/LayerDebugPanel';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -297,6 +302,15 @@ function SectionSidebar({ section }: { section: CharacterSection }) {
   );
 }
 
+const PREVIEW_SPEED_OPTIONS: number[] = [];
+for (
+  let speed = PREVIEW_SPEECH_SPEED_MIN;
+  speed <= PREVIEW_SPEECH_SPEED_MAX + 1e-9;
+  speed += PREVIEW_SPEECH_SPEED_STEP
+) {
+  PREVIEW_SPEED_OPTIONS.push(Math.round(speed * 100) / 100);
+}
+
 /**
  * 角色模型模块：导航分区 + 左侧列表 + 中央舞台 + 右侧属性/参数滑杆。
  * E-01~E-03 工程模型/预览运行时/模块框架；E-04~E-07 多图层导入、自动 ArtMesh 与顶点编辑；
@@ -332,6 +346,10 @@ export default function CharacterModule() {
   const setLoopPreview = useCharacterUiStore((state) => state.setLoopPreview);
   const simulateSpeaking = useCharacterUiStore((state) => state.simulateSpeaking);
   const setSimulateSpeaking = useCharacterUiStore((state) => state.setSimulateSpeaking);
+  const speechSpeed = useCharacterUiStore((state) => state.speechSpeed);
+  const setSpeechSpeed = useCharacterUiStore((state) => state.setSpeechSpeed);
+  const showLayerDebug = useCharacterUiStore((state) => state.showLayerDebug);
+  const setShowLayerDebug = useCharacterUiStore((state) => state.setShowLayerDebug);
   const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
   const setPreviewExpressionId = useCharacterUiStore((state) => state.setPreviewExpressionId);
   const statusMessage = useCharacterUiStore((state) => state.statusMessage);
@@ -938,6 +956,30 @@ export default function CharacterModule() {
                 />
                 模拟口型
               </label>
+              <label className="char-inline-field" title="预览口型语速倍率（桌面运行时为 1x）">
+                <span>语速</span>
+                <select
+                  className="select"
+                  aria-label="预览说话语速"
+                  value={String(speechSpeed)}
+                  disabled={!simulateSpeaking}
+                  onChange={(event) => setSpeechSpeed(Number(event.target.value))}
+                >
+                  {PREVIEW_SPEED_OPTIONS.map((option) => (
+                    <option key={option} value={String(option)}>
+                      {option}x
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="char-check" title="显示参数层调试面板（每层参数来源）">
+                <input
+                  type="checkbox"
+                  checked={showLayerDebug}
+                  onChange={(event) => setShowLayerDebug(event.target.checked)}
+                />
+                层级调试
+              </label>
             </div>
 
             <div className="char-stage-bar__group">
@@ -976,6 +1018,7 @@ export default function CharacterModule() {
               onDeformerRotateMove={handleDeformerRotateMove}
               onAddVertex={handleAddVertex}
             />
+            <LayerDebugPanel />
           </div>
 
           {section === 'motion' && activeMotion ? <ParameterTimeline /> : null}
@@ -997,6 +1040,7 @@ export default function CharacterModule() {
             <ExpressionPropertiesCard />
           ) : null}
           {section === 'export' ? <ModelExportPanel /> : null}
+          {section !== 'export' ? <PreviewSettingsCard /> : null}
           {section !== 'export' ? <ParameterSliders /> : null}
         </aside>
       </div>

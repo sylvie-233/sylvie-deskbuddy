@@ -136,10 +136,17 @@ export {
   CHARACTER_VIEW_ZOOM_MIN,
   CharacterPreviewPlayer,
   DEFAULT_CHARACTER_VIEW,
+  DEFAULT_PREVIEW_SPEECH_SPEED,
+  PREVIEW_SPEECH_SPEED_MAX,
+  PREVIEW_SPEECH_SPEED_MIN,
+  PREVIEW_SPEECH_SPEED_STEP,
   captureDeformerPoses,
   capturePoseVertices,
   clampCharacterViewZoom,
+  clampPreviewSpeechSpeed,
+  composeManualPreview,
   computeCharacterViewTransform,
+  createPreviewBlinkState,
   createPreviewPlayer,
   evaluateDocumentPose,
   evaluatePreviewPose,
@@ -148,9 +155,34 @@ export {
   sampleMotionParametersAt,
   screenToModel,
 } from './character/previewRuntime';
+export {
+  BLINK_DURATION_MAX_MS,
+  BLINK_DURATION_MIN_MS,
+  BLINK_MAX_INTERVAL_LIMIT,
+  BLINK_MIN_INTERVAL_LIMIT,
+  DEFAULT_AUTO_BLINK,
+  DEFAULT_BLINK_DURATION_MS,
+  DEFAULT_BLINK_FIELDS,
+  DEFAULT_BLINK_MAX_INTERVAL_MS,
+  DEFAULT_BLINK_MIN_INTERVAL_MS,
+  applyBlinkDefaults,
+  blinkDefaultsToFields,
+  detectMissingPreviewParameters,
+  resetBlinkDefaults,
+  validateBlinkDefaultsFields,
+} from './character/defaultsOps';
+export type {
+  BlinkDefaultsFields,
+  BlinkDefaultsValidation,
+  DefaultsOpFailure,
+  DefaultsOpResult,
+} from './character/defaultsOps';
 export type {
   CharacterViewState,
   CharacterViewTransform,
+  ManualPreviewComposeOptions,
+  ManualPreviewComposeResult,
+  PreviewDebugSnapshot,
   PreviewPlayerUpdate,
 } from './character/previewRuntime';
 

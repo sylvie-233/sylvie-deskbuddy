@@ -12,12 +12,15 @@ import type {
   PetEmotion,
 } from '@deskbuddy/types';
 import {
+  AutoBlinkState,
   CharacterParameterState,
+  applyExpressionParameters,
   compileCharacterModel,
   evaluateCharacterPose,
   evaluateTrackKeys,
   clamp,
   type ActiveActionInfo,
+  type CharacterParameterLayerSnapshot,
   type CharacterPoseResult,
   type CharacterRuntimeOptions,
   type CompiledCharacterModel,
@@ -137,6 +140,175 @@ export interface PreviewPlayerUpdate {
   parameters: Record<string, number>;
   pose: CharacterPoseResult;
   events: CharacterMotionEvent[];
+  /** 各层参数来源与最终值（core CharacterParameterState 同源快照） */
+  layers: CharacterParameterLayerSnapshot;
+}
+
+/** 编辑器预览语速倍率范围（桌面运行时为 1） */
+export const PREVIEW_SPEECH_SPEED_MIN = 0.25;
+export const PREVIEW_SPEECH_SPEED_MAX = 3;
+export const PREVIEW_SPEECH_SPEED_STEP = 0.25;
+export const DEFAULT_PREVIEW_SPEECH_SPEED = 1;
+
+export function clampPreviewSpeechSpeed(speed: number): number {
+  if (!Number.isFinite(speed)) return DEFAULT_PREVIEW_SPEECH_SPEED;
+  return Math.min(PREVIEW_SPEECH_SPEED_MAX, Math.max(PREVIEW_SPEECH_SPEED_MIN, speed));
+}
+
+/** 创建与桌面运行时同源的自动眨眼状态（按文档参数判断是否声明眼睛参数） */
+export function createPreviewBlinkState(
+  document: CharacterModelDocument,
+  random: () => number = Math.random,
+): AutoBlinkState {
+  const ids = new Set(document.parameters.map((def) => def.id));
+  return new AutoBlinkState(document.defaults, random, {
+    hasEyeParameter: ids.has('eyeOpenLeft') || ids.has('eyeOpenRight'),
+  });
+}
+
+export interface ManualPreviewComposeOptions {
+  /** 预览表情（满权重，位于基础层/动作层之间，与运行时层级一致） */
+  expressionId?: string | null;
+  /** 暂停时间轴时当前动作（按 timeMs 采样其轨道） */
+  motionId?: string | null;
+  motionTimeMs?: number;
+  /** 模拟口型开合度 0..1（覆盖 mouthOpen），null/undefined 不覆盖 */
+  mouthOpenness?: number | null;
+  /** 自动眨眼开合度 0..1（覆盖 eyeOpenLeft/eyeOpenRight），null/undefined 不覆盖 */
+  eyeOpenness?: number | null;
+  /** 物理输出参数（覆盖对应输出参数，输入驱动由调用方模拟器计算） */
+  physicsOutput?: Readonly<Record<string, number>> | null;
+}
+
+export interface ManualPreviewComposeResult {
+  parameters: Record<string, number>;
+  layers: CharacterParameterLayerSnapshot;
+}
+
+/**
+ * 手动预览参数合成（基础/滑杆 → 表情 → 暂停动作 → 物理 → 口型 → 眨眼 → clamp），
+ * 与 core CharacterParameterState 的层优先级与覆盖规则保持一致，并输出每层来源用于调试面板。
+ */
+export function composeManualPreview(
+  document: CharacterModelDocument,
+  compiled: CompiledCharacterModel,
+  baseOverrides: Readonly<Record<string, number | undefined>>,
+  options: ManualPreviewComposeOptions = {},
+): ManualPreviewComposeResult {
+  const parameters: Record<string, number> = {};
+  const layers: CharacterParameterLayerSnapshot = {
+    base: {},
+    idle: {},
+    expression: {},
+    action: {},
+    physics: {},
+    mouth: {},
+    blink: {},
+    final: {},
+    clamped: [],
+  };
+
+  // 1) 基础值（参数滑杆覆盖 / 默认值）
+  for (const def of document.parameters) {
+    const raw = baseOverrides[def.id];
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : def.default;
+    const clamped = clamp(value, def.min, def.max);
+    parameters[def.id] = clamped;
+    layers.base[def.id] = clamped;
+  }
+
+  // 2) 表情层（满权重）
+  const expressionId = options.expressionId ?? null;
+  if (expressionId) {
+    const expression = document.expressions.find((item) => item.id === expressionId);
+    if (expression) {
+      applyExpressionParameters(parameters, expression, 1, compiled.parameters);
+      for (const [parameterId, targetRaw] of Object.entries(expression.parameters)) {
+        const def = compiled.parameters.get(parameterId);
+        if (!def || !Number.isFinite(targetRaw)) continue;
+        layers.expression[parameterId] = parameters[parameterId] ?? def.default;
+      }
+    }
+  }
+
+  // 3) 动作层（暂停时间轴采样，权衡 override/add 与运行时一致）
+  const motionId = options.motionId ?? null;
+  if (motionId) {
+    const motion = document.motions.find((item) => item.id === motionId);
+    if (motion) {
+      const duration = motion.durationMs > 0 ? motion.durationMs : 0;
+      let time = Number.isFinite(options.motionTimeMs) ? Math.max(0, options.motionTimeMs ?? 0) : 0;
+      if (motion.loop && duration > 0) time = time % duration;
+      else time = Math.min(time, duration);
+      for (let pass = 0; pass < 2; pass += 1) {
+        const wantAdd = pass === 1;
+        for (const track of motion.tracks) {
+          const isAdd = track.mode === 'add';
+          if (isAdd !== wantAdd) continue;
+          const def = compiled.parameters.get(track.parameter);
+          if (!def) continue;
+          const target = evaluateTrackKeys(track.keys, time);
+          if (target === null) continue;
+          const lower = parameters[track.parameter] ?? def.default;
+          const value = clamp(isAdd ? lower + target : target, def.min, def.max);
+          parameters[track.parameter] = value;
+          layers.action[track.parameter] = value;
+        }
+      }
+    }
+  }
+
+  // 4) 物理输出层
+  if (options.physicsOutput) {
+    for (const [parameterId, raw] of Object.entries(options.physicsOutput)) {
+      const def = compiled.parameters.get(parameterId);
+      if (!def || typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+      parameters[parameterId] = raw;
+      layers.physics[parameterId] = raw;
+    }
+  }
+
+  // 5) 说话口型覆盖（先写原始值，最终统一 clamp 以与运行时调试快照一致）
+  const mouthOpenness = options.mouthOpenness;
+  if (typeof mouthOpenness === 'number' && Number.isFinite(mouthOpenness)) {
+    if (compiled.parameters.has('mouthOpen')) {
+      parameters.mouthOpen = mouthOpenness;
+      layers.mouth.mouthOpen = mouthOpenness;
+    }
+  }
+
+  // 6) 自动眨眼覆盖
+  const eyeOpenness = options.eyeOpenness;
+  if (typeof eyeOpenness === 'number' && Number.isFinite(eyeOpenness)) {
+    for (const eyeId of ['eyeOpenLeft', 'eyeOpenRight']) {
+      if (!compiled.parameters.has(eyeId)) continue;
+      parameters[eyeId] = eyeOpenness;
+      layers.blink[eyeId] = eyeOpenness;
+    }
+  }
+
+  // 7) 最终 clamp 与记录
+  for (const def of document.parameters) {
+    const before = parameters[def.id] ?? def.default;
+    const value = clamp(before, def.min, def.max);
+    if (value !== before) layers.clamped.push(def.id);
+    parameters[def.id] = value;
+    layers.final[def.id] = value;
+  }
+
+  return { parameters, layers };
+}
+
+/** 舞台调试面板使用的预览快照（由 rAF 节流写入 UI store） */
+export interface PreviewDebugSnapshot {
+  mode: 'manual' | 'idle' | 'motion' | 'paused';
+  motionId: string | null;
+  timeMs: number;
+  speaking: boolean;
+  speechSpeed: number;
+  blinkActive: boolean;
+  parameters: Record<string, number>;
+  layers: CharacterParameterLayerSnapshot;
 }
 
 /** 动作播放器：包装 core CharacterParameterState，供舞台播放待机/动作/口型预览 */
@@ -180,6 +352,18 @@ export class CharacterPreviewPlayer {
     return this.state.speaking;
   }
 
+  get layers(): Readonly<CharacterParameterLayerSnapshot> {
+    return this.state.layerSnapshot;
+  }
+
+  get speechSpeed(): number {
+    return this.state.speechSpeedValue;
+  }
+
+  setSpeechSpeed(speed: number): void {
+    this.state.setSpeechSpeed(speed);
+  }
+
   get blinkActive(): boolean {
     return this.state.blinkActiveState;
   }
@@ -192,7 +376,12 @@ export class CharacterPreviewPlayer {
     const result = this.state.update(deltaMs);
     this.lastEvents = [...result.events];
     const pose = this.state.evaluatePose();
-    return { parameters: result.parameters, pose, events: result.events };
+    return {
+      parameters: result.parameters,
+      pose,
+      events: result.events,
+      layers: result.layers,
+    };
   }
 
   evaluateCurrentPose(): CharacterPoseResult {

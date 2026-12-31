@@ -1,9 +1,12 @@
 import { create } from 'zustand';
 import {
   DEFAULT_CHARACTER_VIEW,
+  DEFAULT_PREVIEW_SPEECH_SPEED,
+  clampPreviewSpeechSpeed,
   DEFAULT_SNAP_STEP_MS,
   type CharacterViewState,
   type KeyformShape,
+  type PreviewDebugSnapshot,
 } from '../lib';
 
 export type CharacterTool = 'select' | 'addVertex' | 'createWarp' | 'createRotation';
@@ -93,6 +96,12 @@ export interface CharacterUiState {
   /** 事件提示自增序号（内部使用） */
   previewEventSeq: number;
   simulateSpeaking: boolean;
+  /** 预览说话语速倍率（0.25~3，默认 1 与桌面运行时一致） */
+  speechSpeed: number;
+  /** 是否显示参数层调试面板 */
+  showLayerDebug: boolean;
+  /** 舞台 rAF 节流写入的当前预览调试快照（仅调试面板开启时更新） */
+  previewDebug: PreviewDebugSnapshot | null;
   previewExpressionId: string | null;
   /** 新建 Warp 时的列/行数 */
   warpCols: number;
@@ -130,6 +139,9 @@ export interface CharacterUiState {
   pushPreviewEventNotice: (kind: 'effect' | 'expression', detail: string, timeMs: number) => void;
   clearPreviewEventNotice: () => void;
   setSimulateSpeaking: (speaking: boolean) => void;
+  setSpeechSpeed: (speed: number) => void;
+  setShowLayerDebug: (show: boolean) => void;
+  setPreviewDebug: (debug: PreviewDebugSnapshot | null) => void;
   setPreviewExpressionId: (id: string | null) => void;
   setWarpGridSize: (cols: number, rows: number) => void;
   setStatusMessage: (message: string | null) => void;
@@ -158,6 +170,9 @@ function initialUiState(): Pick<
   | 'previewEventNotice'
   | 'previewEventSeq'
   | 'simulateSpeaking'
+  | 'speechSpeed'
+  | 'showLayerDebug'
+  | 'previewDebug'
   | 'previewExpressionId'
   | 'warpCols'
   | 'warpRows'
@@ -184,6 +199,9 @@ function initialUiState(): Pick<
     previewEventNotice: null,
     previewEventSeq: 0,
     simulateSpeaking: false,
+    speechSpeed: DEFAULT_PREVIEW_SPEECH_SPEED,
+    showLayerDebug: false,
+    previewDebug: null,
     previewExpressionId: null,
     warpCols: 2,
     warpRows: 2,
@@ -355,6 +373,21 @@ export const useCharacterUiStore = create<CharacterUiState>()((set) => ({
 
   setSimulateSpeaking: (simulateSpeaking) => {
     set({ simulateSpeaking });
+  },
+
+  setSpeechSpeed: (speed) => {
+    set({ speechSpeed: clampPreviewSpeechSpeed(speed) });
+  },
+
+  setShowLayerDebug: (showLayerDebug) => {
+    set((state) => ({
+      showLayerDebug,
+      previewDebug: showLayerDebug ? state.previewDebug : null,
+    }));
+  },
+
+  setPreviewDebug: (previewDebug) => {
+    set({ previewDebug });
   },
 
   setPreviewExpressionId: (previewExpressionId) => {

@@ -10,14 +10,14 @@ import type {
 } from '@deskbuddy/types';
 import {
   SpeakingMouthState,
-  applyExpressionParameters,
-  clamp,
   compileCharacterModel,
   createPoseBuffers,
   getDeformerAncestorIndices,
   invertPointThroughDeformerChain,
   mapPointThroughDeformer,
   mapPointThroughDeformerChain,
+  type AutoBlinkState,
+  type CharacterParameterLayerSnapshot,
   type CharacterPoseResult,
   type CompiledCharacterModel,
   type PoseBuffers,
@@ -25,19 +25,21 @@ import {
 import {
   type CharacterPreviewPlayer,
   clampCharacterViewZoom,
+  clampPreviewSpeechSpeed,
+  composeManualPreview,
   computeCharacterViewTransform,
+  createPreviewBlinkState,
   createPreviewPlayer,
   evaluatePreviewPose,
   getDeformerDescendantIds,
   getDeformerImpactedMeshIds,
   modelToScreen,
   resolveActionExpressionAt,
-  resolvePreviewParameters,
   resolveRotationKeyformTransform,
   resolveRotationRest,
-  sampleMotionParametersAt,
   screenToModel,
   type CharacterViewTransform,
+  type PreviewDebugSnapshot,
 } from '../../../lib';
 import { useCharacterUiStore } from '../../../store/characterUiStore';
 import { useEditorStore } from '../../../store/editorStore';
@@ -360,23 +362,18 @@ function normalizeBounds(
   return { x, y, width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
 }
 
-/** 手动预览：应用表情（满权重）与模拟口型 */
-function applyManualLayers(
-  document: CharacterModelDocument,
-  compiled: CompiledCharacterModel,
-  layer: Record<string, number>,
-  expressionId: string | null,
-  mouthOpenness: number | null,
-): Record<string, number> {
-  if (expressionId) {
-    const expression = document.expressions.find((item) => item.id === expressionId);
-    if (expression) applyExpressionParameters(layer, expression, 1, compiled.parameters);
-  }
-  if (mouthOpenness !== null) {
-    const def = compiled.parameters.get('mouthOpen');
-    if (def) layer.mouthOpen = clamp(mouthOpenness, def.min, def.max);
-  }
-  return layer;
+function cloneLayerSnapshot(layers: CharacterParameterLayerSnapshot): CharacterParameterLayerSnapshot {
+  return {
+    base: { ...layers.base },
+    idle: { ...layers.idle },
+    expression: { ...layers.expression },
+    action: { ...layers.action },
+    physics: { ...layers.physics },
+    mouth: { ...layers.mouth },
+    blink: { ...layers.blink },
+    final: { ...layers.final },
+    clamped: [...layers.clamped],
+  };
 }
 
 /**
@@ -400,7 +397,11 @@ export default function ModelStage({
   const interactionRef = useRef<InteractionState | null>(null);
   const playerRef = useRef<PlaybackHandle | null>(null);
   const manualMouthRef = useRef(new SpeakingMouthState());
+  const manualBlinkRef = useRef<{ defaults: CharacterModelDocument['defaults']; state: AutoBlinkState } | null>(
+    null,
+  );
   const lastTimeSyncRef = useRef(0);
+  const lastDebugSyncRef = useRef(0);
   const spaceHeldRef = useRef(false);
   const pivotPreviewRef = useRef<{ x: number; y: number } | null>(null);
   const [rendererReady, setRendererReady] = useState(0);
@@ -423,6 +424,8 @@ export default function ModelStage({
   const motionPlaying = useCharacterUiStore((state) => state.motionPlaying);
   const loopPreview = useCharacterUiStore((state) => state.loopPreview);
   const simulateSpeaking = useCharacterUiStore((state) => state.simulateSpeaking);
+  const speechSpeed = useCharacterUiStore((state) => state.speechSpeed);
+  const showLayerDebug = useCharacterUiStore((state) => state.showLayerDebug);
   const previewExpressionId = useCharacterUiStore((state) => state.previewExpressionId);
   const previewEventNotice = useCharacterUiStore((state) => state.previewEventNotice);
   const tool = useCharacterUiStore((state) => state.tool);
@@ -485,6 +488,8 @@ export default function ModelStage({
     motionPlaying,
     loopPreview,
     simulateSpeaking,
+    speechSpeed,
+    showLayerDebug,
     previewExpressionId,
     tool,
     hiddenMeshIds,
@@ -517,6 +522,8 @@ export default function ModelStage({
     motionPlaying,
     loopPreview,
     simulateSpeaking,
+    speechSpeed,
+    showLayerDebug,
     previewExpressionId,
     tool,
     hiddenMeshIds,
@@ -537,6 +544,8 @@ export default function ModelStage({
 
   const speakingRef = useRef(simulateSpeaking);
   speakingRef.current = simulateSpeaking;
+  const speechSpeedRef = useRef(speechSpeed);
+  speechSpeedRef.current = speechSpeed;
   const expressionRef = useRef(previewExpressionId);
   expressionRef.current = previewExpressionId;
 
@@ -613,7 +622,9 @@ export default function ModelStage({
       playerRef.current = null;
       return;
     }
-    const player = createPreviewPlayer(document);
+    const player = createPreviewPlayer(document, {
+      speechSpeed: clampPreviewSpeechSpeed(speechSpeedRef.current),
+    });
     player.setSpeaking(speakingRef.current);
     if (expressionRef.current) player.setExpression(expressionRef.current);
     if (previewMode === 'motion' && activeMotionId) {
@@ -631,6 +642,13 @@ export default function ModelStage({
       if (playerRef.current?.player === player) playerRef.current = null;
     };
   }, [document, previewMode, activeMotionId, motionPlaying]);
+
+  // 预览语速实时作用于当前播放器与手动口型
+  useEffect(() => {
+    const handle = playerRef.current;
+    if (!handle) return;
+    handle.player.setSpeechSpeed(clampPreviewSpeechSpeed(speechSpeed));
+  }, [speechSpeed]);
 
   // 说话口型与表情切换实时作用于当前播放器
   useEffect(() => {
@@ -660,11 +678,45 @@ export default function ModelStage({
         }
         return poseBuffersRef.current;
       };
+      const updateManualMouth = (): number | null => {
+        if (state.simulateSpeaking) {
+          manualMouthRef.current.setSpeaking(true);
+          return manualMouthRef.current.update(dt * clampPreviewSpeechSpeed(state.speechSpeed));
+        }
+        if (manualMouthRef.current.isSpeaking) manualMouthRef.current.setSpeaking(false);
+        return null;
+      };
+      const updateManualBlink = (): { openness: number | null; active: boolean } => {
+        const cached = manualBlinkRef.current;
+        if (!cached || cached.defaults !== state.document.defaults) {
+          manualBlinkRef.current = {
+            defaults: state.document.defaults,
+            state: createPreviewBlinkState(state.document),
+          };
+        }
+        const blink = manualBlinkRef.current?.state;
+        const openness = blink ? blink.update(dt) : null;
+        return { openness, active: blink?.blinkActive ?? false };
+      };
+
       let pose: CharacterPoseResult;
+      let debugMode: PreviewDebugSnapshot['mode'] = 'manual';
+      let debugMotionId: string | null = null;
+      let debugTimeMs = 0;
+      let debugBlinkActive = false;
+      let debugParameters: Record<string, number> | null = null;
+      let debugLayers: CharacterParameterLayerSnapshot | null = null;
       const handle = playerRef.current;
       if (handle) {
         const update = handle.player.update(dt);
         pose = update.pose;
+        const info = handle.player.activeActionInfo;
+        debugMode = handle.mode;
+        debugMotionId = handle.motionId;
+        debugTimeMs = handle.mode === 'motion' ? (info?.elapsedMs ?? 0) : 0;
+        debugBlinkActive = handle.player.blinkActive;
+        debugParameters = update.parameters;
+        debugLayers = update.layers;
         if (update.events.length > 0) {
           const ui = useCharacterUiStore.getState();
           for (const event of update.events) {
@@ -681,7 +733,6 @@ export default function ModelStage({
           }
         }
         if (handle.mode === 'motion' && handle.motionId) {
-          const info = handle.player.activeActionInfo;
           const ui = useCharacterUiStore.getState();
           if (info) {
             if (now - lastTimeSyncRef.current > 70) {
@@ -706,49 +757,72 @@ export default function ModelStage({
         }
       } else if (state.previewMode === 'motion' && state.activeMotionId) {
         const ui = useCharacterUiStore.getState();
-        const sampled = sampleMotionParametersAt(
-          state.document,
-          state.activeMotionId,
-          ui.motionTimeMs,
-          state.parameterValues,
-        );
         const pausedMotion = state.document.motions.find(
           (item) => item.id === state.activeMotionId,
         );
         const actionExpressionId = pausedMotion
           ? resolveActionExpressionAt(pausedMotion, ui.motionTimeMs, pausedMotion.loop === true)
           : null;
-        let layer = sampled ?? resolvePreviewParameters(state.document, state.parameterValues);
-        let mouth: number | null = null;
-        if (state.simulateSpeaking) {
-          mouth = manualMouthRef.current.update(dt);
-        } else if (manualMouthRef.current.isSpeaking) {
-          manualMouthRef.current.setSpeaking(false);
-        }
-        layer = applyManualLayers(
+        const mouth = updateManualMouth();
+        const blink = updateManualBlink();
+        const composed = composeManualPreview(
           state.document,
           state.compiled,
-          { ...layer },
-          actionExpressionId ?? state.previewExpressionId,
-          mouth,
+          state.parameterValues,
+          {
+            expressionId: actionExpressionId ?? state.previewExpressionId,
+            motionId: state.activeMotionId,
+            motionTimeMs: ui.motionTimeMs,
+            mouthOpenness: mouth,
+            eyeOpenness: blink.openness,
+          },
         );
-        pose = evaluatePreviewPose(state.compiled, layer, ensurePoseBuffers());
+        pose = evaluatePreviewPose(state.compiled, composed.parameters, ensurePoseBuffers());
+        debugMode = 'paused';
+        debugMotionId = state.activeMotionId;
+        debugTimeMs = ui.motionTimeMs;
+        debugBlinkActive = blink.active;
+        debugParameters = composed.parameters;
+        debugLayers = composed.layers;
       } else {
-        const layer = resolvePreviewParameters(state.document, state.parameterValues);
-        let mouth: number | null = null;
-        if (state.simulateSpeaking) {
-          mouth = manualMouthRef.current.update(dt);
-        } else if (manualMouthRef.current.isSpeaking) {
-          manualMouthRef.current.setSpeaking(false);
-        }
-        applyManualLayers(
+        const mouth = updateManualMouth();
+        const blink = updateManualBlink();
+        const composed = composeManualPreview(
           state.document,
           state.compiled,
-          layer,
-          state.previewExpressionId,
-          mouth,
+          state.parameterValues,
+          {
+            expressionId: state.previewExpressionId,
+            mouthOpenness: mouth,
+            eyeOpenness: blink.openness,
+          },
         );
-        pose = evaluatePreviewPose(state.compiled, layer, ensurePoseBuffers());
+        pose = evaluatePreviewPose(state.compiled, composed.parameters, ensurePoseBuffers());
+        debugMode = 'manual';
+        debugMotionId = null;
+        debugTimeMs = 0;
+        debugBlinkActive = blink.active;
+        debugParameters = composed.parameters;
+        debugLayers = composed.layers;
+      }
+
+      if (
+        state.showLayerDebug &&
+        debugLayers &&
+        debugParameters &&
+        now - lastDebugSyncRef.current >= 120
+      ) {
+        lastDebugSyncRef.current = now;
+        useCharacterUiStore.getState().setPreviewDebug({
+          mode: debugMode,
+          motionId: debugMotionId,
+          timeMs: debugTimeMs,
+          speaking: state.simulateSpeaking,
+          speechSpeed: clampPreviewSpeechSpeed(state.speechSpeed),
+          blinkActive: debugBlinkActive,
+          parameters: { ...debugParameters },
+          layers: cloneLayerSnapshot(debugLayers),
+        });
       }
 
       const canvas = state.document.canvas;
