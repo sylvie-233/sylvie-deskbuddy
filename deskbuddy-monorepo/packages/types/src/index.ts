@@ -7,6 +7,7 @@ export type * from './files';
 export type * from './settings';
 export type * from './session';
 export type * from './atlas';
+export type * from './characterModel';
 export type * from './chat';
 export type * from './speech';
 export type * from './events';

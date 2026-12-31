@@ -22,3 +22,6 @@ export * from './settings';
 export * from './commandIntent';
 export * from './ambient';
 export * from './speechText';
+export * from './character/limits';
+export * from './character/standardParameters';
+export * from './character/modelValidation';
