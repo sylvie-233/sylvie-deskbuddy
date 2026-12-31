@@ -30,6 +30,7 @@ import KeyformPanel from './panels/KeyformPanel';
 import LayerPanel from './panels/LayerPanel';
 import MeshPropertiesCard from './panels/MeshPropertiesCard';
 import ModelSettingsCard from './panels/ModelSettingsCard';
+import ModelExportPanel from './panels/ModelExportPanel';
 import MotionPanel from './panels/MotionPanel';
 import MotionPropertiesCard from './panels/MotionPropertiesCard';
 import ParameterPanel from './panels/ParameterPanel';
@@ -957,7 +958,8 @@ export default function CharacterModule() {
             <ParameterPropertiesCard />
           ) : null}
           {section === 'motion' && activeMotion ? <MotionPropertiesCard /> : null}
-          <ParameterSliders />
+          {section === 'export' ? <ModelExportPanel /> : null}
+          {section !== 'export' ? <ParameterSliders /> : null}
         </aside>
       </div>
     </div>

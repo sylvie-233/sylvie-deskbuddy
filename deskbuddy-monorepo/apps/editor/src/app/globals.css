@@ -7197,3 +7197,113 @@ input[type='range'] {
   font-family: var(--font-mono);
   font-size: 10px;
 }
+
+/* 角色模型校验与导出（E7 / E-21~E-24） */
+.char-export-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.char-hidden-input {
+  display: none;
+}
+
+.char-export-issues {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.char-export-issue__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.char-export-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.char-export-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(8, 11, 17, 0.25);
+  font-size: 11px;
+}
+
+.char-export-files .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.char-export-feedback {
+  border-left: 3px solid var(--border);
+}
+
+.char-export-feedback.is-ok {
+  border-left-color: var(--ok, #34d399);
+  background: rgba(52, 211, 153, 0.07);
+}
+
+.char-export-feedback.is-warn {
+  border-left-color: var(--warn, #fbbf24);
+  background: rgba(251, 191, 36, 0.07);
+}
+
+.char-export-feedback.is-error {
+  border-left-color: var(--danger, #f87171);
+  background: rgba(248, 113, 113, 0.07);
+}
+
+.char-export-feedback__message {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.char-export-feedback__details {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.char-export-guide {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.char-export-guide code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

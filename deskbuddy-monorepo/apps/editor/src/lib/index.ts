@@ -440,6 +440,34 @@ export type {
   UpdateKeyResult,
 } from './character/motionOps';
 
+export {
+  buildModelPackage,
+  buildModelPackageZip,
+  decodeBase64,
+  decodeImageDataUrl,
+  detectImageKind,
+  encodeBase64,
+  estimateModelPackage,
+  normalizePackagePath,
+  parseModelPackageFiles,
+  parseModelPackageZip,
+  readImageInfo,
+  readModelPackageZipEntries,
+  zipModelPackageFiles,
+} from './character/modelPackage';
+export type {
+  BuildModelPackageResult,
+  BuildModelPackageZipResult,
+  DecodedDataUrlImage,
+  ModelImageInfo,
+  ModelPackageEstimate,
+  ModelPackageFile,
+  ModelPackageStats,
+  ModelTextureKind,
+  ParseModelPackageResult,
+  ReadModelPackageZipEntriesResult,
+} from './character/modelPackage';
+
 export { buildAtlasDocument, packFrames } from './atlas';
 export type {
   BuildAtlasResult,
